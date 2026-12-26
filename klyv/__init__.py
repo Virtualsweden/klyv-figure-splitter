@@ -4,7 +4,7 @@
 bl_info = {
     "name": "Klyv",
     "author": "Jonas",
-    "version": (1, 3, 0),
+    "version": (1, 3, 1),
     "blender": (5, 3, 0),
     "location": "3D-vyn > Sidopanel (N) > Klyv",
     "description": "Dela 3D-modeller i utskrivbara delar med passande kopplingar",
@@ -39,6 +39,9 @@ BEDS = {
     "MK4": ("Prusa MK4 (250×210×220)", (250, 210, 220)),
     "ENDER": ("Ender 3 (220×220×250)", (220, 220, 250)),
 }
+
+
+DONATE_URL = "https://www.paypal.com/donate/?hosted_button_id=F3PD9DGKTQ7RC"
 
 
 # ----------------------------------------------------------------- properties
@@ -1081,10 +1084,18 @@ class KLYV_PT_result(Panel, bpy.types.Panel):
         col.operator("klyv.export", icon='EXPORT')
 
 
+class KLYV_PT_support(Panel, bpy.types.Panel):
+    bl_label = "Stöd Klyv"
+
+    def draw(self, _ctx):
+        self.layout.operator("wm.url_open", text="Håll Klyv gratis", icon='FUND').url = DONATE_URL
+
+
 CLASSES = (KlyvScene, KlyvObject, KLYV_OT_use_active, KLYV_OT_figure, KLYV_OT_click, KLYV_OT_suggest, KLYV_OT_grid, KLYV_OT_add_plane,
            KLYV_OT_from_selection, KLYV_OT_draw, KLYV_OT_pick, KLYV_OT_slide, KLYV_OT_remove_cut, KLYV_OT_cut,
            KLYV_OT_restore, KLYV_OT_colors, KLYV_OT_export,
-           KLYV_PT_model, KLYV_PT_cuts, KLYV_PT_more, KLYV_PT_joints, KLYV_PT_result)
+           KLYV_PT_model, KLYV_PT_cuts, KLYV_PT_more, KLYV_PT_joints, KLYV_PT_result,
+           KLYV_PT_support)
 
 
 def register():

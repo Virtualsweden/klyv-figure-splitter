@@ -4,6 +4,8 @@ A Blender add-on that splits standing figures into printable parts – head, arm
 
 Made for Blender **5.3**.
 
+Klyv is free. If it saves you time, a small donation helps keep it going: **[Donate with PayPal](https://www.paypal.com/donate/?hosted_button_id=F3PD9DGKTQ7RC)**
+
 ## Install
 
 1. Download [`dist/klyv-english.zip`](dist/klyv-english.zip) or [`dist/klyv-swedish.zip`](dist/klyv-swedish.zip). Do not unzip it.
