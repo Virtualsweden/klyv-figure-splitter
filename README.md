@@ -1,2 +1,49 @@
-# figure-splitter
-A Belnder plugin for splitting 3d figures
+# Figure Splitter (Klyv)
+
+A Blender add-on that splits standing figures into printable parts – head, arms, legs and body – with pegs and matching holes at every joint.
+
+Made for Blender **5.3**.
+
+## Install
+
+1. Download [`dist/klyv-english.zip`](dist/klyv-english.zip) or [`dist/klyv-swedish.zip`](dist/klyv-swedish.zip). Do not unzip it.
+2. In Blender: **Edit → Preferences → Add-ons**, open the arrow menu at the top right and choose **Install from Disk…**
+3. Press **N** in the 3D view and open the **Klyv** tab.
+
+The two editions differ only in language and replace each other. Restart Blender after updating.
+
+## Use
+
+1. **Model** – choose the figure and set its printed height. Connector sizes and STL files follow it.
+2. **Cuts** – press **Find head, arms and legs**, then adjust with the Arms and Legs sliders (0 % = shoulder or hip, 50 % = around the elbow or knee).
+3. **Connectors** – peg, loose dowel, magnet, ball joint or none.
+4. **Cut and export** – check the parts, then save one STL per part. The original is kept, hidden.
+
+Other ways to cut: **Click to cut** places a cut around the limb you click, **Lasso** turns whatever you circle into its own part, and **More cutting tools** has straight lines, free seams, planes and splitting to the printer volume.
+
+## Good to know
+
+- The figure must stand upright, with Z up.
+- If the legs are joined, for example by a long coat or a base, the leg cuts can end up too low or be missing. Use **Click to cut** there.
+- Heavy models take time: about 25 seconds for 256,000 faces. Simplify models with millions of faces first.
+
+## Develop
+
+| Path | Contents |
+| --- | --- |
+| `klyv/` | Source, with Swedish texts |
+| `klyv/figure.py` | Finds head, arms and legs |
+| `klyv/core.py` | Cutting, capping and connectors |
+| `klyv/auto.py` | Natural seams, and moving a cut along a limb |
+| `build.py` | Builds both editions into `dist/` and holds the English texts |
+| `tests/` | Scripts that run without a window |
+
+```sh
+python build.py
+pip install bpy==5.3.1        # needs Python 3.13
+python tests/t_pegs.py        # 54 figures, checks every peg and hole
+```
+
+## Licence
+
+GPL-3.0, see [LICENSE](LICENSE).
