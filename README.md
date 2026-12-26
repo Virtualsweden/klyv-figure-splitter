@@ -1,2 +1,2 @@
 # figure-splitter
-A Belnder plugin for splitting 3d figures
+A BLender plugin for splitting 3d figures
