@@ -497,14 +497,16 @@ def initial_pieces(bm):
     return [bm]
 
 
-def _freed(bm, v, inv, count, co, no, size):
+def _freed(bm, v, inv, count, plane, size):
     """Group shells by contact, for models built from several overlapping shells.
 
     The two new faces of a cut lie on each other, so the shells on either side are moved
     apart a hair first. Returns a group per shell, or None if the cut freed nothing.
+    plane: (point, normal), or for a cut that left a gap: which of the shells it touched.
     """
-    no = np.array(no.normalized())
-    d = (v - np.array(co)) @ no
+    gapped = isinstance(plane, np.ndarray)
+    no = np.zeros(3) if gapped else np.array(plane[1].normalized())
+    d = v @ no if gapped else (v - np.array(plane[0])) @ no
     near, gap = size * 2e-4, size * 2e-5      # plane_cut may step off by size * 1.4e-4
     me = bm_to_mesh(bm)
     t = mesh_arrays(me)[1]
@@ -514,12 +516,12 @@ def _freed(bm, v, inv, count, co, no, size):
     for i in range(count):
         m = inv == i
         lo, hi = d[m].min(), d[m].max()
-        side[i] = 1 if abs(lo) < near < hi else -1 if abs(hi) < near < -lo else 0
+        side[i] = plane[i] if gapped else 1 if abs(lo) < near < hi else -1 if abs(hi) < near < -lo else 0
         q = v[m] + no * side[i] * gap
         pts.append(q)
         trees.append(BVHTree.FromPolygons(q.tolist(), (np.cumsum(m) - 1)[t[m[t[:, 0]]]].tolist(),
                                           all_triangles=True))
-    if not (side > 0).any() or not (side < 0).any():
+    if not gapped and (not (side > 0).any() or not (side < 0).any()):
         return None
     lo, hi = np.array([q.min(0) for q in pts]), np.array([q.max(0) for q in pts])
 
@@ -569,8 +571,10 @@ def separate(bm, size, plane=None):
     # Shells that touch belong together. The biggest one may be whole while the cut has freed
     # another, such as a wheel. If clothes bridge the cut, the halves of the biggest decide.
     grp = None
-    if plane and len(mains) < len(ids) <= 400:
-        grp = _freed(bm, v, inv, len(ids), *plane, size)
+    if callable(plane):
+        plane = np.array([diag[i] > size * 2e-3 and plane(v[inv == i]) for i in range(len(ids))], int)
+    if plane is not None and len(mains) < len(ids) <= 400:
+        grp = _freed(bm, v, inv, len(ids), plane, size)
     if grp is not None and len(np.unique(grp[mains])) == len(mains):
         out = [_subset(bm, grp[inv] == g) for g in np.unique(grp)]
         bm.free()
@@ -827,6 +831,44 @@ def solid_cut(bm, solid, size):
             mark_main(b)
         pieces += separate(b, size)
     return pieces, good
+
+
+def loop_cut(bm, v, t, n, size):
+    """Cut one piece along a skin whose first n vertices are the drawn line.
+    Returns (bmeshes or None if missed, all went well)."""
+    from .loop import blade
+    thick = size * 5e-5
+    film = BVHTree.FromPolygons(v.tolist(), t.tolist(), all_triangles=True)
+    me = bm_to_mesh(bm)
+    tree = bvh_of(me)
+    wide = float(np.linalg.norm(np.ptp(v[:n], axis=0)))
+    best, hit = None, False
+
+    def touched(pts):
+        return any(film.find_nearest(Vector(p), thick * 2)[0] is not None for p in pts.tolist())
+    try:
+        for margin in (.012, .03, .07):          # reach further out if the line missed a bump
+            cutter = blade(v, t, n, wide * margin, thick)
+            if not tree.overlap(bvh_of(cutter)):
+                bpy.data.meshes.remove(cutter)
+                continue
+            hit = True
+            r, ok = boolean(me, cutter, "DIFFERENCE")
+            bpy.data.meshes.remove(cutter)
+            if r is None:
+                continue
+            b = bmesh.new()
+            b.from_mesh(r)
+            bpy.data.meshes.remove(r)
+            mark_main(b)
+            got = separate(b, size, touched)
+            if len(got) > 1:
+                bm.free()
+                return got, ok
+            got[0].free()
+    finally:
+        bpy.data.meshes.remove(me)
+    return ([bm] if hit else None), True
 
 
 # ----------------------------------------------------------------- connectors
@@ -1127,7 +1169,12 @@ def run(obj, cuts, st, depsgraph):
                 nxt += got
                 tris.append(t)
             else:
-                got, ok = solid_cut(b, solid, size)
+                if cut["kind"] == "LOOP":
+                    got, ok = loop_cut(b, cut["verts"], cut["tris"], cut["n"], size)
+                    if got and len(got) == 1:
+                        notes.append(f"{cut['name']}: snittet räckte inte för att lossa en del (ringform?)")
+                else:
+                    got, ok = solid_cut(b, solid, size)
                 if got is None:
                     nxt.append(b)
                     continue
@@ -1156,6 +1203,8 @@ def run(obj, cuts, st, depsgraph):
                 a, b2, c, d = (tuple(x) for x in (n[i], n[i+1], f[i+1], f[i]))
                 q += [(a, b2, c), (a, c, d)]
             tris = [np.array(q)]
+        if cut["kind"] == "LOOP":
+            tris = [cut["verts"][cut["tris"]]]
         joints.append(dict(tris=np.concatenate(tris), planar=cut["kind"] == "PLANE",
                            kind=cut["connector"], flip=cut["flip"]))
 

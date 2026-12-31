@@ -4,7 +4,7 @@
 bl_info = {
     "name": "Klyv",
     "author": "Jonas",
-    "version": (1, 4, 0),
+    "version": (1, 5, 0),
     "blender": (5, 3, 0),
     "location": "3D-vyn > Sidopanel (N) > Klyv",
     "description": "Dela 3D-modeller i utskrivbara delar med passande kopplingar",
@@ -24,7 +24,7 @@ from bpy_extras import view3d_utils
 from gpu_extras.batch import batch_for_shader
 from mathutils import Matrix, Vector
 
-from . import auto, bust, core, figure
+from . import auto, bust, core, figure, loop
 
 KINDS = [
     ("PEG", "Tapp", "Tapp på ena delen och hål i den andra"),
@@ -118,7 +118,7 @@ class KlyvScene(bpy.types.PropertyGroup):
 
 
 class KlyvObject(bpy.types.PropertyGroup):
-    cut: EnumProperty(items=[("NO", "", ""), ("PLANE", "", ""), ("RIBBON", "", ""), ("LASSO", "", "")], default="NO")
+    cut: EnumProperty(items=[("NO", "", ""), ("PLANE", "", ""), ("RIBBON", "", ""), ("LASSO", "", ""), ("LOOP", "", "")], default="NO")
     source: PointerProperty(type=bpy.types.Object)
     part_of: PointerProperty(type=bpy.types.Object)
     local: BoolProperty(name="Bara innanför skivan", default=True,
@@ -294,6 +294,9 @@ def read_cut(o):
             flat = m.copy()               # a flat disc: give the depth axis a usable length
             flat.col[2] = (*no.normalized(), 0)
             c["local"] = flat.inverted_safe()
+    elif k.cut == "LOOP":
+        c.update(verts=np.array([(m @ x.co)[:] for x in o.data.vertices]), n=o["klyv_loop"],
+                 tris=np.array([f.vertices[:] for f in o.data.polygons]))
     else:
         v = [m @ x.co for x in o.data.vertices]
         c.update(near=v[0::2], far=v[1::2], mode=k.lasso, depth=k.depth / scale_mm(bpy.context))
@@ -733,6 +736,157 @@ class KLYV_OT_draw(Base, bpy.types.Operator):
         return {'RUNNING_MODAL'}
 
 
+def cut_from_loop(ctx, pts):
+    """Turn (point, normal) pairs drawn on the surface into a cut all the way around."""
+    src = ctx.scene.klyv.source
+    lo, hi = world_bounds(src)
+    line = loop.trace(loop.surface(src, ctx.evaluated_depsgraph_get()), pts, float(np.linalg.norm(hi - lo)))
+    if line is None:
+        return None
+    v, t = loop.skin(line)
+    mid = Vector(line.mean(0))
+    me = bpy.data.meshes.new("Linje")
+    me.from_pydata((v - np.array(mid)).tolist(), [], t.tolist())
+    o = new_cut(ctx, src, "LOOP", me, Matrix.Translation(mid), False)
+    o.name = "Linje"
+    o.show_wire = False
+    o["klyv_loop"] = len(line)
+    return o
+
+
+class KLYV_OT_around(Base, bpy.types.Operator):
+    bl_idname = "klyv.around"
+    bl_label = "Rita runt"
+    bl_description = ("Rita ett snitt på ytan, hela vägen runt. Dra eller klicka, vrid vyn med mittknappen "
+                      "och fortsätt. Sluta vid startpunkten eller tryck Enter")
+    NAVIGATE = ('MIDDLEMOUSE', 'WHEEL', 'NUMPAD', 'TRACKPAD', 'MOUSEROTATE', 'MOUSESMARTZOOM', 'NDOF', 'TIMER')
+
+    def invoke(self, ctx, _event):
+        if ctx.area is None or ctx.area.type != 'VIEW_3D':
+            return {'CANCELLED'}
+        self.strokes, self.down = [], False
+        self.area = ctx.area
+        self.region = next(r for r in ctx.area.regions if r.type == 'WINDOW')
+        self.rv3d = ctx.area.spaces.active.region_3d
+        lo, hi = world_bounds(ctx.scene.klyv.source)
+        self.size = float(np.linalg.norm(hi - lo))
+        self.handle = bpy.types.SpaceView3D.draw_handler_add(self.paint, (), 'WINDOW', 'POST_VIEW')
+        ctx.window.cursor_modal_set('CROSSHAIR')
+        ctx.area.header_text_set("Dra eller klicka på ytan. Vrid med mittknappen och fortsätt. "
+                                 "Startpunkten eller Enter: klar. Backsteg: ångra. Esc avbryter")
+        ctx.window_manager.modal_handler_add(self)
+        return {'RUNNING_MODAL'}
+
+    def points(self):
+        return [p for s in self.strokes for p in s]
+
+    def paint(self):
+        pts = [p + n * self.size * 2e-3 for p, n in self.points()]
+        if not pts:
+            return
+        view = gpu.state.viewport_get()[2:]
+        gpu.state.blend_set('ALPHA')
+        for test, alpha in (('NONE', .3), ('LESS_EQUAL', 1)):      # faint where the model hides it
+            gpu.state.depth_test_set(test)
+            if len(pts) > 1:
+                sh = gpu.shader.from_builtin('POLYLINE_UNIFORM_COLOR')
+                sh.bind()
+                sh.uniform_float("viewportSize", view)
+                sh.uniform_float("lineWidth", 3)
+                sh.uniform_float("color", (1, .35, .05, alpha))
+                batch_for_shader(sh, 'LINE_STRIP', {"pos": pts}).draw(sh)
+            sh = gpu.shader.from_builtin('UNIFORM_COLOR')
+            sh.bind()
+            for dots, wide, color in (([s[0][0] + s[0][1] * self.size * 2e-3 for s in self.strokes], 7, (1, .35, .05, alpha)),
+                                      (pts[:1], 13, (1, 1, 1, alpha))):
+                gpu.state.point_size_set(wide)
+                sh.uniform_float("color", color)
+                batch_for_shader(sh, 'POINTS', {"pos": dots}).draw(sh)
+        gpu.state.depth_test_set('NONE')
+        gpu.state.blend_set('NONE')
+
+    def hit(self, ctx, xy):
+        """Point and outward normal on the model under the mouse, in world space."""
+        src = ctx.scene.klyv.source
+        inv = src.matrix_world.inverted_safe()
+        o = view3d_utils.region_2d_to_origin_3d(self.region, self.rv3d, xy)
+        d = view3d_utils.region_2d_to_vector_3d(self.region, self.rv3d, xy)
+        ok, co, no, _i = src.ray_cast(inv @ o, (inv.to_3x3() @ d).normalized(), depsgraph=ctx.evaluated_depsgraph_get())
+        if not ok:
+            return None
+        no = (inv.to_3x3().transposed() @ no).normalized()
+        return src.matrix_world @ co, no if no.dot(d) < 0 else -no
+
+    def at_start(self, h, xy):
+        """True on the first point, once the line has been somewhere else."""
+        pts = self.points()
+        if len(pts) < 3 or max((p - pts[0][0]).length for p, _n in pts) < self.size * .02:
+            return False
+        s = view3d_utils.location_3d_to_region_2d(self.region, self.rv3d, pts[0][0])
+        near = 14 * bpy.context.preferences.system.ui_scale
+        return s is not None and (s - Vector(xy)).length < near and (h[0] - pts[0][0]).length < self.size * .06
+
+    def finish(self, ctx):
+        bpy.types.SpaceView3D.draw_handler_remove(self.handle, 'WINDOW')
+        ctx.window.cursor_modal_restore()
+        self.area.header_text_set(None)
+        self.area.tag_redraw()
+
+    def close(self, ctx):
+        self.finish(ctx)
+        try:
+            o = cut_from_loop(ctx, self.points()) if self.strokes else None
+        except core.KlyvError as ex:
+            self.report({'ERROR'}, str(ex))
+            return {'CANCELLED'}
+        if o is None:
+            self.report({'WARNING'}, "Rita minst tre punkter runt modellen")
+            return {'CANCELLED'}
+        select_only(ctx, [o])
+        return {'FINISHED'}
+
+    def modal(self, ctx, ev):
+        self.area.tag_redraw()
+        xy = (ev.mouse_x - self.region.x, ev.mouse_y - self.region.y)
+        if ev.type in {'ESC', 'RIGHTMOUSE'}:
+            self.finish(ctx)
+            return {'CANCELLED'}
+        if ev.type in {'RET', 'NUMPAD_ENTER'} and ev.value == 'PRESS':
+            return self.close(ctx)
+        if ev.value == 'PRESS' and (ev.type == 'BACK_SPACE' or ev.type == 'Z' and (ev.ctrl or ev.oskey)):
+            if self.strokes and not self.down:
+                self.strokes.pop()
+            return {'RUNNING_MODAL'}
+        if self.down:
+            if ev.type in {'MOUSEMOVE', 'INBETWEEN_MOUSEMOVE'}:
+                h, s = self.hit(ctx, xy), self.strokes[-1]
+                if h and (h[0] - s[-1][0]).length > self.size * 2e-3:
+                    s.append(h)
+            elif ev.type == 'LEFTMOUSE' and ev.value == 'RELEASE':
+                self.down = False
+                h = self.hit(ctx, xy)
+                if h and len(self.strokes[-1]) > 1 and self.at_start(h, xy):
+                    return self.close(ctx)
+            return {'RUNNING_MODAL'}
+        if ev.type == 'LEFTMOUSE' and not ev.alt:    # Alt and drag turns the view without a middle button
+            if ev.value != 'PRESS' and ev.value != 'DOUBLE_CLICK':
+                return {'PASS_THROUGH'}
+            h = self.hit(ctx, xy) if over_canvas(self.area, self.region, ev) else None
+            if h is None:                         # leave the axis ball in the corner usable
+                u = bpy.context.preferences.system.ui_scale
+                side = sum(r.width for r in self.area.regions if r.type == 'UI' and r.width > 1)
+                corner = self.region.width - side - xy[0] < 130 * u and self.region.height - xy[1] < 330 * u
+                return {'PASS_THROUGH'} if corner else {'RUNNING_MODAL'}
+            if self.at_start(h, xy):
+                return self.close(ctx)
+            self.strokes.append([h])
+            self.down = True
+            return {'RUNNING_MODAL'}
+        if ev.type == 'LEFTMOUSE' or ev.type.startswith(self.NAVIGATE) or 'MOUSEMOVE' in ev.type:
+            return {'PASS_THROUGH'}
+        return {'RUNNING_MODAL'}                  # no other shortcuts while drawing
+
+
 class KLYV_OT_pick(bpy.types.Operator):
     bl_idname = "klyv.pick"
     bl_label = "Markera"
@@ -1029,6 +1183,7 @@ class KLYV_PT_cuts(Panel, bpy.types.Panel):
         c = col.column(align=True)
         c.operator("klyv.click", icon='RESTRICT_SELECT_OFF')
         c.operator("klyv.draw", text="Lasso", icon='SELECT_SET').mode = "LASSO"
+        c.operator("klyv.around", icon='CURVE_NCIRCLE')
         cuts = cut_objects(ctx, p.source) if p.source else []
         if not cuts:
             return
@@ -1038,7 +1193,7 @@ class KLYV_PT_cuts(Panel, bpy.types.Panel):
             on = o == ctx.active_object and o.select_get()
             r.operator("klyv.pick", text=o.name, depress=on,
                        icon={"PLANE": 'MESH_CIRCLE', "RIBBON": 'IPO_EASE_IN_OUT',
-                             "LASSO": 'SELECT_SET'}[o.klyv.cut]).name = o.name
+                             "LASSO": 'SELECT_SET', "LOOP": 'CURVE_NCIRCLE'}[o.klyv.cut]).name = o.name
             r.operator("klyv.remove_cut", text="", icon='X').name = o.name
         box.operator("klyv.remove_cut", text="Ta bort alla", icon='TRASH').name = ""
         a = ctx.active_object
@@ -1174,7 +1329,7 @@ class KLYV_PT_support(Panel, bpy.types.Panel):
 
 
 CLASSES = (KlyvScene, KlyvObject, KLYV_OT_use_active, KLYV_OT_figure, KLYV_OT_bust, KLYV_OT_click, KLYV_OT_suggest, KLYV_OT_grid, KLYV_OT_add_plane,
-           KLYV_OT_from_selection, KLYV_OT_draw, KLYV_OT_pick, KLYV_OT_slide, KLYV_OT_remove_cut, KLYV_OT_cut,
+           KLYV_OT_from_selection, KLYV_OT_draw, KLYV_OT_around, KLYV_OT_pick, KLYV_OT_slide, KLYV_OT_remove_cut, KLYV_OT_cut,
            KLYV_OT_restore, KLYV_OT_colors, KLYV_OT_export,
            KLYV_PT_model, KLYV_PT_cuts, KLYV_PT_more, KLYV_PT_figure, KLYV_PT_joints, KLYV_PT_result,
            KLYV_PT_support)

@@ -23,7 +23,13 @@ The two editions differ only in language and replace each other. Restart Blender
 3. **Connectors** – peg, loose dowel, magnet, ball joint or none.
 4. **Cut and export** – check the parts, then save one STL per part. The original is kept, hidden.
 
-Other ways to cut: **Click to cut** places a cut around the model where you click, **Lasso** turns whatever you circle into its own part, and **More cutting tools** has straight lines, free seams and planes.
+Other ways to cut: **Click to cut** places a cut around the model where you click, **Lasso** turns whatever you circle into its own part, **Draw around** cuts along a line you draw on the surface, and **More cutting tools** has straight lines, free seams and planes.
+
+**Draw around** lets you turn the view while you draw:
+
+1. Drag or click on the model.
+2. Turn the view with the middle mouse button, Alt and drag (if **Emulate 3 Button Mouse** is on), or the axis ball in the corner. Then carry on; gaps are filled in along the surface.
+3. End at the white starting point, or press Enter. Backspace undoes the last stroke.
 
 **Figures and busts** has two finders:
 
@@ -43,6 +49,7 @@ Other ways to cut: **Click to cut** places a cut around the model where you clic
 | `klyv/` | Source, with Swedish texts |
 | `klyv/figure.py` | Finds head, arms and legs |
 | `klyv/bust.py` | Finds the neck and the pin of a bust |
+| `klyv/loop.py` | Cuts along a line drawn around the model |
 | `klyv/core.py` | Cutting, capping and connectors |
 | `klyv/auto.py` | Natural seams, and moving a cut along the model |
 | `build.py` | Builds both editions into `dist/` and holds the English texts |
