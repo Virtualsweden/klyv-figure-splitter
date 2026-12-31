@@ -4,7 +4,7 @@
 bl_info = {
     "name": "Klyv",
     "author": "Jonas",
-    "version": (1, 3, 1),
+    "version": (1, 4, 0),
     "blender": (5, 3, 0),
     "location": "3D-vyn > Sidopanel (N) > Klyv",
     "description": "Dela 3D-modeller i utskrivbara delar med passande kopplingar",
@@ -222,6 +222,13 @@ def untouched(o):
     return m is not None and all(abs(a - b) < 1e-4 * size for a, b in zip(m, now))
 
 
+def remember(ctx, objs):
+    """Note where Klyv put the cuts, so that cuts moved by hand can be told apart."""
+    ctx.view_layer.update()
+    for o in objs:
+        o["klyv_mat"] = [x for r in o.matrix_world for x in r]
+
+
 def place_figure(ctx):
     """Put one cut on each wanted body part. Returns the names of those not found."""
     p = ctx.scene.klyv
@@ -343,10 +350,10 @@ class KLYV_OT_figure(Base, bpy.types.Operator):
             self.report({'ERROR'}, str(ex))
             return {'CANCELLED'}
         for o in cut_objects(ctx, p.source):
-            if o.get("klyv_auto"):
+            if o.get("klyv_auto") and untouched(o):
                 bpy.data.objects.remove(o)
         if missing:
-            note.append("Hittade inte " + ", ".join(missing) + ". Använd Klicka ut snitt på den kroppsdelen")
+            note.append("Hittade inte " + ", ".join(missing) + ". Använd Klicka ut snitt där")
         p.report = "\n".join(note)
         self.report({'WARNING' if missing else 'INFO'}, note[-1] if note else "Snitten är utplacerade")
         return {'FINISHED'}
@@ -355,7 +362,7 @@ class KLYV_OT_figure(Base, bpy.types.Operator):
 class KLYV_OT_click(Base, bpy.types.Operator):
     bl_idname = "klyv.click"
     bl_label = "Klicka ut snitt"
-    bl_description = "Klicka på en arm, ett ben eller en annan kroppsdel, så läggs ett snitt runt den just där"
+    bl_description = "Klicka på modellen, så läggs ett snitt runt den just där"
 
     def invoke(self, ctx, _event):
         if ctx.area is None or ctx.area.type != 'VIEW_3D':
@@ -363,7 +370,7 @@ class KLYV_OT_click(Base, bpy.types.Operator):
         self.area = ctx.area
         self.region = next(r for r in ctx.area.regions if r.type == 'WINDOW')
         ctx.window.cursor_modal_set('CROSSHAIR')
-        ctx.area.header_text_set("Klicka på kroppsdelen där den ska delas. Esc avbryter")
+        ctx.area.header_text_set("Klicka på modellen där den ska delas. Esc avbryter")
         ctx.window_manager.modal_handler_add(self)
         return {'RUNNING_MODAL'}
 
@@ -389,7 +396,7 @@ class KLYV_OT_click(Base, bpy.types.Operator):
             self.report({'WARNING'}, "Klicket träffade inte modellen")
             return {'CANCELLED'}
         try:
-            body, _limbs = figure.analyse(src, ctx.evaluated_depsgraph_get())
+            body = figure.measure(src, ctx.evaluated_depsgraph_get())
         except core.KlyvError as ex:
             self.report({'ERROR'}, str(ex))
             return {'CANCELLED'}
@@ -404,10 +411,14 @@ class KLYV_OT_click(Base, bpy.types.Operator):
 class KLYV_OT_suggest(Base, bpy.types.Operator):
     bl_idname = "klyv.suggest"
     bl_label = "Hitta naturliga skarvar"
-    bl_description = "Föreslå snitt där modellen smalnar av, till exempel hals, axlar och ben"
+    bl_description = "Föreslå snitt där modellen smalnar av. Fungerar för alla sorters modeller. Snitt du har flyttat själv ligger kvar"
 
     def execute(self, ctx):
         p = ctx.scene.klyv
+        if part_objects(p.source):
+            restore(ctx, p.source)
+        p.report = "\n".join(fix_scale(ctx))
+        ctx.view_layer.update()
         ctx.window_manager.progress_begin(0, 1)
         try:
             found = auto.suggest(p.source, ctx.evaluated_depsgraph_get(), p.parts)
@@ -420,11 +431,12 @@ class KLYV_OT_suggest(Base, bpy.types.Operator):
             self.report({'WARNING'}, "Hittade inga tydliga skarvar. Lägg snitten själv eller dela efter skrivarvolymen")
             return {'CANCELLED'}
         for o in cut_objects(ctx, p.source):
-            if o.get("klyv_auto"):
+            if (o.get("klyv_auto") or o.get("klyv_role")) and not o.get("klyv_own") and untouched(o):
                 bpy.data.objects.remove(o)
         objs = [new_plane(ctx, p.source, c["co"], c["no"], c["radius"], True) for c in found]
         for o, c in zip(objs, found):
             o["klyv_auto"], o["klyv_body"] = True, c["body"]
+        remember(ctx, objs)
         select_only(ctx, objs[:1])
         self.report({'INFO'}, f"{len(objs)} snitt föreslagna")
         return {'FINISHED'}
@@ -439,7 +451,7 @@ class KLYV_OT_grid(Base, bpy.types.Operator):
         p = ctx.scene.klyv
         fix_scale(ctx)
         lo, hi = world_bounds(p.source)
-        n_cuts = 0
+        made = []
         for ax in range(3):
             bed = max(p.bed[ax] - 2 * p.margin, 1) / scale_mm(ctx)
             size = hi[ax] - lo[ax]
@@ -457,7 +469,9 @@ class KLYV_OT_grid(Base, bpy.types.Operator):
                 no[ax] = 1
                 o = new_plane(ctx, p.source, co, no, float(np.delete(hi - lo, ax).max()) * .6, False)
                 o["klyv_auto"] = True
-                n_cuts += 1
+                made.append(o)
+        remember(ctx, made)
+        n_cuts = len(made)
         self.report({'INFO'}, f"{n_cuts} snitt tillagda" if n_cuts else "Modellen ryms redan i skrivaren")
         return {'FINISHED'}
 
@@ -684,8 +698,8 @@ class KLYV_OT_pick(bpy.types.Operator):
 
 class KLYV_OT_slide(Base, bpy.types.Operator):
     bl_idname = "klyv.slide"
-    bl_label = "Flytta längs kroppsdelen"
-    bl_description = "Flytta snittet ett steg längs till exempel armen. Skivan centreras, vrids och får rätt storlek"
+    bl_label = "Flytta längs modellen"
+    bl_description = "Flytta snittet ett steg längs den del det sitter på. Skivan centreras, vrids och får rätt storlek"
     inward: BoolProperty(options={'SKIP_SAVE'})
 
     @classmethod
@@ -732,7 +746,7 @@ class KLYV_OT_slide(Base, bpy.types.Operator):
             self.report({'ERROR'}, str(ex))
             return {'CANCELLED'}
         if r is None:
-            self.report({'WARNING'}, "Snittet kan inte följa kroppsdelen längre åt det hållet. Prova ett mindre steg")
+            self.report({'WARNING'}, "Snittet kan inte följa modellen längre åt det hållet. Prova ett mindre steg")
             return {'CANCELLED'}
         o.matrix_world = disc_matrix(*r)
         o["klyv_body"] = body
@@ -953,20 +967,11 @@ class KLYV_PT_cuts(Panel, bpy.types.Panel):
         if ctx.mode == 'EDIT_MESH':
             col.operator("klyv.from_selection", icon='EDGESEL')
             return
-        r = col.row(align=True)
-        for a in ("use_head", "use_arms", "use_legs"):
-            r.prop(p, a, toggle=True)
         r = col.row()
         r.scale_y = 1.4
-        r.operator("klyv.figure", icon='ARMATURE_DATA')
-        col.label(text="Hur långt ut på kroppsdelen:")
-        c = col.column(align=True)
-        r = c.row(align=True)
-        r.active = p.use_arms
-        r.prop(p, "arm_pos", slider=True)
-        r = c.row(align=True)
-        r.active = p.use_legs
-        r.prop(p, "leg_pos", slider=True)
+        r.operator("klyv.suggest", icon='VIEWZOOM')
+        col.prop(p, "parts")
+        col.operator("klyv.grid", icon='MESH_GRID')
         c = col.column(align=True)
         c.operator("klyv.click", icon='RESTRICT_SELECT_OFF')
         c.operator("klyv.draw", text="Lasso", icon='SELECT_SET').mode = "LASSO"
@@ -989,7 +994,7 @@ class KLYV_PT_cuts(Panel, bpy.types.Panel):
             if a.klyv.cut == "PLANE":
                 b.prop(a.klyv, "local")
                 if a.klyv.local:
-                    b.label(text="Flytta längs kroppsdelen:")
+                    b.label(text="Flytta längs modellen:")
                     r = b.row(align=True)
                     r.operator("klyv.slide", text="Utåt", icon='REMOVE').inward = False
                     r.operator("klyv.slide", text="Inåt", icon='ADD').inward = True
@@ -1012,17 +1017,38 @@ class KLYV_PT_more(Panel, bpy.types.Panel):
         return ctx.mode == 'OBJECT'
 
     def draw(self, ctx):
-        p, col = ctx.scene.klyv, self.layout.column()
+        col = self.layout.column()
         r = col.row(align=True)
         r.operator("klyv.draw", text="Rak linje", icon='IPO_LINEAR').mode = "LINE"
         r.operator("klyv.draw", text="Fri söm", icon='GREASEPENCIL').mode = "FREE"
         r = col.row(align=True)
         for i, a in enumerate("XYZ"):
             r.operator("klyv.add_plane", text=f"Plan {a}").axis = str(i)
-        col.operator("klyv.grid", icon='MESH_GRID')
-        col.separator()
-        col.operator("klyv.suggest", icon='VIEWZOOM')
-        col.prop(p, "parts")
+
+
+class KLYV_PT_figure(Panel, bpy.types.Panel):
+    bl_label = "Stående figur"
+    bl_parent_id = "KLYV_PT_cuts"
+    bl_options = {'DEFAULT_CLOSED'}
+
+    @classmethod
+    def poll(cls, ctx):
+        return ctx.mode == 'OBJECT'
+
+    def draw(self, ctx):
+        p, col = ctx.scene.klyv, self.layout.column()
+        r = col.row(align=True)
+        for a in ("use_head", "use_arms", "use_legs"):
+            r.prop(p, a, toggle=True)
+        col.operator("klyv.figure", icon='ARMATURE_DATA')
+        col.label(text="Hur långt ut på kroppsdelen:")
+        c = col.column(align=True)
+        r = c.row(align=True)
+        r.active = p.use_arms
+        r.prop(p, "arm_pos", slider=True)
+        r = c.row(align=True)
+        r.active = p.use_legs
+        r.prop(p, "leg_pos", slider=True)
 
 
 class KLYV_PT_joints(Panel, bpy.types.Panel):
@@ -1094,7 +1120,7 @@ class KLYV_PT_support(Panel, bpy.types.Panel):
 CLASSES = (KlyvScene, KlyvObject, KLYV_OT_use_active, KLYV_OT_figure, KLYV_OT_click, KLYV_OT_suggest, KLYV_OT_grid, KLYV_OT_add_plane,
            KLYV_OT_from_selection, KLYV_OT_draw, KLYV_OT_pick, KLYV_OT_slide, KLYV_OT_remove_cut, KLYV_OT_cut,
            KLYV_OT_restore, KLYV_OT_colors, KLYV_OT_export,
-           KLYV_PT_model, KLYV_PT_cuts, KLYV_PT_more, KLYV_PT_joints, KLYV_PT_result,
+           KLYV_PT_model, KLYV_PT_cuts, KLYV_PT_more, KLYV_PT_figure, KLYV_PT_joints, KLYV_PT_result,
            KLYV_PT_support)
 
 

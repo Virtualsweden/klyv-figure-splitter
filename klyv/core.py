@@ -497,7 +497,61 @@ def initial_pieces(bm):
     return [bm]
 
 
-def separate(bm, size):
+def _freed(bm, v, inv, count, co, no, size):
+    """Group shells by contact, for models built from several overlapping shells.
+
+    The two new faces of a cut lie on each other, so the shells on either side are moved
+    apart a hair first. Returns a group per shell, or None if the cut freed nothing.
+    """
+    no = np.array(no.normalized())
+    d = (v - np.array(co)) @ no
+    near, gap = size * 2e-4, size * 2e-5      # plane_cut may step off by size * 1.4e-4
+    me = bm_to_mesh(bm)
+    t = mesh_arrays(me)[1]
+    bpy.data.meshes.remove(me)
+    side = np.zeros(count, int)
+    pts, trees = [], []
+    for i in range(count):
+        m = inv == i
+        lo, hi = d[m].min(), d[m].max()
+        side[i] = 1 if abs(lo) < near < hi else -1 if abs(hi) < near < -lo else 0
+        q = v[m] + no * side[i] * gap
+        pts.append(q)
+        trees.append(BVHTree.FromPolygons(q.tolist(), (np.cumsum(m) - 1)[t[m[t[:, 0]]]].tolist(),
+                                          all_triangles=True))
+    if not (side > 0).any() or not (side < 0).any():
+        return None
+    lo, hi = np.array([q.min(0) for q in pts]), np.array([q.max(0) for q in pts])
+
+    def holds(a, b):                          # b lies wholly inside a, or a is its cavity
+        p, votes = Vector(pts[b][0]), 0
+        for way in _DIRS:
+            q, n = p, 0
+            for _ in range(200):
+                at, _no, _i, dist = trees[a].ray_cast(q, way)
+                if dist is None:
+                    break
+                n += 1
+                q = at + way * size * 1e-6
+            votes += n % 2
+        return votes > 1
+
+    pairs = [(i, j) for i in range(count) for j in range(i)
+             if (lo[i] <= hi[j]).all() and (lo[j] <= hi[i]).all()
+             and (trees[i].overlap(trees[j]) or holds(i, j) or holds(j, i))]
+    grp = labels(count, np.array(pairs, int).reshape(-1, 2))
+    free = np.unique(grp[side != 0])          # loose shells that were not cut follow the nearest
+    if len(free) < 2:
+        return None
+    for g in np.setdiff1d(np.unique(grp), free):
+        q = np.concatenate([pts[i] for i in np.nonzero(grp == g)[0]])
+        q = [Vector(x) for x in q[np.linspace(0, len(q) - 1, min(24, len(q))).astype(int)]]
+        best = min(np.nonzero(np.isin(grp, free))[0], key=lambda i: sum(trees[i].find_nearest(x)[3] for x in q))
+        grp[grp == g] = grp[best]
+    return grp
+
+
+def separate(bm, size, plane=None):
     """Split a cut bmesh into its connected pieces."""
     v, lab = _bm_labels(bm)
     ids, inv = np.unique(lab, return_inverse=True)
@@ -513,7 +567,15 @@ def separate(bm, size):
         is_main[int(diag.argmax())] = True
     mains = np.nonzero(is_main)[0]
     if len(mains) == 1:
-        return [bm]
+        # the biggest shell is whole, but the cut may have freed another one, such as a wheel
+        grp = _freed(bm, v, inv, len(ids), *plane, size) if plane and len(ids) <= 400 else None
+        if grp is None:
+            return [bm]
+        out = [_subset(bm, grp[inv] == g) for g in np.unique(grp)]
+        bm.free()
+        for b in out:
+            mark_main(b)
+        return out
     owner = np.zeros(len(ids), int)
     owner[mains] = mains
     rest = np.nonzero(~is_main)[0]
@@ -1056,7 +1118,7 @@ def run(obj, cuts, st, depsgraph):
                     nxt.append(b)
                     continue
                 hit = True
-                got = separate(b, size)
+                got = separate(b, size, (cut["co"], cut["no"]))
                 if len(got) == 1:
                     notes.append(f"{cut['name']}: snittet räckte inte för att lossa en del (ringform?)")
                 nxt += got

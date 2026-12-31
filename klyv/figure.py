@@ -124,12 +124,21 @@ def neck(b, tr):
     return best if best is not None else limb_end(b, tr)
 
 
+def measure(obj, depsgraph):
+    """The light copy of any model, kept until the model changes."""
+    key = (obj.name, len(obj.data.vertices), tuple(x for r in obj.matrix_world for x in r))
+    if _cache.get("key") != key:
+        body = Body(auto.proxy(obj, depsgraph, 12000))
+        _cache.clear()
+        _cache.update(key=key, body=body)
+    return _cache["body"]
+
+
 def analyse(obj, depsgraph):
     """Dict of limbs: head, arm1, arm2, leg1, leg2, each with its cross sections."""
-    key = (obj.name, len(obj.data.vertices), tuple(x for r in obj.matrix_world for x in r))
-    if _cache.get("key") == key:
-        return _cache["body"], _cache["limbs"]
-    b = Body(auto.proxy(obj, depsgraph, 12000))
+    b = measure(obj, depsgraph)
+    if "limbs" in _cache:
+        return b, _cache["limbs"]
     tips, base, dbase = find_tips(b)
     v, H = b.v, b.H
     z0 = v[:, 2].min()
@@ -188,7 +197,7 @@ def analyse(obj, depsgraph):
         one, two = limbs.get(kind + "1"), limbs.get(kind + "2")
         if one and two and one["x"] > two["x"]:
             limbs[kind + "1"], limbs[kind + "2"] = two, one
-    _cache.update(key=key, body=b, limbs=limbs)
+    _cache["limbs"] = limbs
     return b, limbs
 
 
@@ -226,7 +235,7 @@ def place(b, limb, pos):
 
 
 def cut_at(b, point, inward):
-    """Shortest cut around the limb under a clicked point. Returns (centre, normal, radius)."""
+    """Shortest cut around the model under a clicked point. Returns (centre, normal, radius)."""
     from mathutils.bvhtree import BVHTree
     v, t = b.v, b.t
     tree = BVHTree.FromPolygons(v.tolist(), t.tolist(), all_triangles=True)
