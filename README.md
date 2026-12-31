@@ -1,6 +1,6 @@
 # Klyv
 
-A Blender add-on that splits any 3D model into printable parts, with pegs and matching holes at every joint. It also has a tool that finds head, arms and legs on standing figures.
+A Blender add-on that splits any 3D model into printable parts, with pegs and matching holes at every joint. It can also find head, arms and legs on standing figures, and the neck and pin on busts.
 
 Made for Blender **5.3**.
 
@@ -25,12 +25,15 @@ The two editions differ only in language and replace each other. Restart Blender
 
 Other ways to cut: **Click to cut** places a cut around the model where you click, **Lasso** turns whatever you circle into its own part, and **More cutting tools** has straight lines, free seams and planes.
 
-**Standing figure** finds head, arms and legs. Adjust with the Arms and Legs sliders (0 % = shoulder or hip, 50 % = around the elbow or knee).
+**Figures and busts** has two finders:
+
+- **Find neck and pin**, for busts: one clean cut at the neck, and one where the pin from the base meets the body.
+- **Find head, arms and legs**, for standing figures. Adjust with the Arms and Legs sliders (0 % = shoulder or hip, 50 % = around the elbow or knee).
 
 ## Good to know
 
 - A closed ring needs two cuts before anything comes loose.
-- **Standing figure** needs the figure upright, with Z up. If the legs are joined, for example by a long coat or a base, the leg cuts can end up too low or be missing. Use **Click to cut** there.
+- **Figures and busts** needs the model upright, with Z up. If the legs are joined, for example by a long coat or a base, the leg cuts can end up too low or be missing. Use **Click to cut** there.
 - Heavy models take time: about 25 seconds for 256,000 faces. Simplify models with millions of faces first.
 
 ## Develop
@@ -39,6 +42,7 @@ Other ways to cut: **Click to cut** places a cut around the model where you clic
 | --- | --- |
 | `klyv/` | Source, with Swedish texts |
 | `klyv/figure.py` | Finds head, arms and legs |
+| `klyv/bust.py` | Finds the neck and the pin of a bust |
 | `klyv/core.py` | Cutting, capping and connectors |
 | `klyv/auto.py` | Natural seams, and moving a cut along the model |
 | `build.py` | Builds both editions into `dist/` and holds the English texts |

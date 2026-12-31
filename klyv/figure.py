@@ -126,7 +126,7 @@ def neck(b, tr):
 
 def measure(obj, depsgraph):
     """The light copy of any model, kept until the model changes."""
-    key = (obj.name, len(obj.data.vertices), tuple(x for r in obj.matrix_world for x in r))
+    key = auto.fingerprint(obj, depsgraph)
     if _cache.get("key") != key:
         body = Body(auto.proxy(obj, depsgraph, 12000))
         _cache.clear()

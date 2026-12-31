@@ -14,6 +14,14 @@ from .core import KlyvError, labels, mesh_arrays
 SIGN = 1      # outline direction of solid sections, given faces that point outwards
 
 
+def fingerprint(obj, depsgraph):
+    """Changes as soon as the shape does, also through sculpting or a modifier."""
+    me = obj.evaluated_get(depsgraph).data
+    co = np.empty(len(me.vertices) * 3, np.float32)
+    me.vertices.foreach_get("co", co)
+    return obj.name, len(co), hash(co.tobytes()), tuple(x for r in obj.matrix_world for x in r)
+
+
 def proxy(obj, depsgraph, faces=9000):
     """Light, fused, watertight stand-in for the model, in world space."""
     me = bpy.data.meshes.new_from_object(obj.evaluated_get(depsgraph), depsgraph=depsgraph)
@@ -123,7 +131,7 @@ _cache = {}
 
 def slide(obj, depsgraph, co, no, radius, step):
     """Move a cut along the limb it sits on. Returns (centre, normal, radius) or None."""
-    key = (obj.name, len(obj.data.vertices), tuple(x for r in obj.matrix_world for x in r))
+    key = fingerprint(obj, depsgraph)
     if _cache.get("key") != key:
         _cache.update(key=key, mesh=proxy(obj, depsgraph))
     v, t, _e = _cache["mesh"]

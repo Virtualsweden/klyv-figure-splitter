@@ -24,7 +24,7 @@ from bpy_extras import view3d_utils
 from gpu_extras.batch import batch_for_shader
 from mathutils import Matrix, Vector
 
-from . import auto, core, figure
+from . import auto, bust, core, figure
 
 KINDS = [
     ("PEG", "Tapp", "Tapp på ena delen och hål i den andra"),
@@ -60,6 +60,10 @@ def set_explode(self, _ctx):
 
 
 ROLES = {"head": "Huvud", "arm1": "Arm 1", "arm2": "Arm 2", "leg1": "Ben 1", "leg2": "Ben 2"}
+
+
+# the parts of a bust: name, and the end of the model that shows which part it is
+BUST = {"neck": ("Hals", "Huvud", 1), "pin": ("Stift", "Sockel", -1)}
 
 
 def set_figure(self, ctx):
@@ -229,6 +233,13 @@ def remember(ctx, objs):
         o["klyv_mat"] = [x for r in o.matrix_world for x in r]
 
 
+def remove_placed(ctx):
+    """Remove the cuts that Klyv has placed and nobody has moved."""
+    for o in cut_objects(ctx, ctx.scene.klyv.source):
+        if (o.get("klyv_auto") or o.get("klyv_role")) and not o.get("klyv_own") and untouched(o):
+            bpy.data.objects.remove(o)
+
+
 def place_figure(ctx):
     """Put one cut on each wanted body part. Returns the names of those not found."""
     p = ctx.scene.klyv
@@ -359,6 +370,48 @@ class KLYV_OT_figure(Base, bpy.types.Operator):
         return {'FINISHED'}
 
 
+class KLYV_OT_bust(Base, bpy.types.Operator):
+    bl_idname = "klyv.bust"
+    bl_label = "Hitta hals och stift"
+    bl_description = "För byster: ett snitt vid halsen och ett där stiftet från sockeln möter kroppen. Bysten ska stå upprätt"
+
+    def execute(self, ctx):
+        p = ctx.scene.klyv
+        if part_objects(p.source):
+            restore(ctx, p.source)
+        note = fix_scale(ctx)
+        ctx.view_layer.update()
+        dg = ctx.evaluated_depsgraph_get()
+        try:
+            body = figure.measure(p.source, dg)
+            bm, _notes = core.load(p.source, dg)
+        except core.KlyvError as ex:
+            self.report({'ERROR'}, str(ex))
+            return {'CANCELLED'}
+        me = core.bm_to_mesh(bm)
+        bm.free()
+        found = bust.find(body, core.bvh_of(me))
+        bpy.data.meshes.remove(me)
+        missing = [name.lower() for k, (name, _part, _way) in BUST.items() if k not in found]
+        if missing:
+            note.append("Hittade inte " + ", ".join(missing) + ". Använd Klicka ut snitt där")
+        p.report = "\n".join(note)
+        if found:
+            remove_placed(ctx)
+        objs = []
+        for k, cut in found.items():
+            name, part, way = BUST[k]
+            o = new_plane(ctx, p.source, *cut, True)
+            o.name = name
+            o["klyv_auto"], o["klyv_part"], o["klyv_body"] = True, part, -way
+            o["klyv_tip"] = Vector(body.v[int((body.v[:, 2] * way).argmax())])[:]
+            objs.append(o)
+        remember(ctx, objs)
+        select_only(ctx, objs[:1])
+        self.report({'WARNING' if missing else 'INFO'}, note[-1] if note else "Snitten är utplacerade")
+        return {'FINISHED'} if found else {'CANCELLED'}
+
+
 class KLYV_OT_click(Base, bpy.types.Operator):
     bl_idname = "klyv.click"
     bl_label = "Klicka ut snitt"
@@ -430,9 +483,7 @@ class KLYV_OT_suggest(Base, bpy.types.Operator):
         if not found:
             self.report({'WARNING'}, "Hittade inga tydliga skarvar. Lägg snitten själv eller dela efter skrivarvolymen")
             return {'CANCELLED'}
-        for o in cut_objects(ctx, p.source):
-            if (o.get("klyv_auto") or o.get("klyv_role")) and not o.get("klyv_own") and untouched(o):
-                bpy.data.objects.remove(o)
+        remove_placed(ctx)
         objs = [new_plane(ctx, p.source, c["co"], c["no"], c["radius"], True) for c in found]
         for o, c in zip(objs, found):
             o["klyv_auto"], o["klyv_body"] = True, c["body"]
@@ -788,13 +839,16 @@ def restore(ctx, src):
 def part_names(meshes, cuts):
     """Name parts after the body part they hold; the rest are numbered."""
     names = {}
-    tips = [(o, Vector(o["klyv_tip"])) for o in cuts if o.get("klyv_role")]
+    tips = [(o.get("klyv_part") or ROLES[o["klyv_role"]], Vector(o["klyv_tip"]))
+            for o in cuts if o.get("klyv_part") or o.get("klyv_role")]
     if tips:
         trees = [core.bvh_of(me) for me in meshes]
-        for o, tip in tips:
+        for name, tip in tips:
             i = min(range(len(trees)), key=lambda k: trees[k].find_nearest(tip)[3])
-            names.setdefault(i, ROLES[o["klyv_role"]].lower())
-        names.setdefault(0, "kropp")
+            names.setdefault(i, name.lower())
+        rest = [i for i in range(len(meshes)) if i not in names]
+        if rest:
+            names[rest[0]] = "kropp"        # the biggest of the others
     return [names.get(i, f"del {i + 1:02d}") for i in range(len(meshes))]
 
 
@@ -1027,7 +1081,7 @@ class KLYV_PT_more(Panel, bpy.types.Panel):
 
 
 class KLYV_PT_figure(Panel, bpy.types.Panel):
-    bl_label = "Stående figur"
+    bl_label = "Figurer och byster"
     bl_parent_id = "KLYV_PT_cuts"
     bl_options = {'DEFAULT_CLOSED'}
 
@@ -1037,6 +1091,8 @@ class KLYV_PT_figure(Panel, bpy.types.Panel):
 
     def draw(self, ctx):
         p, col = ctx.scene.klyv, self.layout.column()
+        col.operator("klyv.bust", icon='USER')
+        col.separator()
         r = col.row(align=True)
         for a in ("use_head", "use_arms", "use_legs"):
             r.prop(p, a, toggle=True)
@@ -1117,7 +1173,7 @@ class KLYV_PT_support(Panel, bpy.types.Panel):
         self.layout.operator("wm.url_open", text="Håll Klyv gratis", icon='FUND').url = DONATE_URL
 
 
-CLASSES = (KlyvScene, KlyvObject, KLYV_OT_use_active, KLYV_OT_figure, KLYV_OT_click, KLYV_OT_suggest, KLYV_OT_grid, KLYV_OT_add_plane,
+CLASSES = (KlyvScene, KlyvObject, KLYV_OT_use_active, KLYV_OT_figure, KLYV_OT_bust, KLYV_OT_click, KLYV_OT_suggest, KLYV_OT_grid, KLYV_OT_add_plane,
            KLYV_OT_from_selection, KLYV_OT_draw, KLYV_OT_pick, KLYV_OT_slide, KLYV_OT_remove_cut, KLYV_OT_cut,
            KLYV_OT_restore, KLYV_OT_colors, KLYV_OT_export,
            KLYV_PT_model, KLYV_PT_cuts, KLYV_PT_more, KLYV_PT_figure, KLYV_PT_joints, KLYV_PT_result,

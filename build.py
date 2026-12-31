@@ -37,7 +37,7 @@ EN = {
 "Ta bort delarna och visa originalet och snitten igen, för att justera och klyva på nytt":"Remove the parts and show the original and the cuts again, to adjust and cut anew","Färga delarna":"Colour the parts","Växla mellan en färg per del och materialfärger i 3D-vyn":"Switch between one colour per part and material colours in the 3D view",
 "Exportera STL":"Export STL","Spara varje del som en egen STL-fil i millimeter. Filer med samma namn skrivs över":"Save every part as its own STL file in millimetres. Files with the same name are overwritten","Välj en mapp, eller spara Blender-filen först":"Choose a folder, or save the Blender file first",
 "1. Modell":"1. Model","För liten. Välj Ange färdig höjd":"Too small. Choose Set printed height","Ryms i skrivaren":"Fits the printer","För stor för skrivaren":"Too big for the printer","2. Snitt":"2. Cuts","Hur långt ut på kroppsdelen:":"How far out on the limb:","Ta bort alla":"Remove all","Utåt":"Outward","Inåt":"Inward",
-"Stående figur":"Standing figure","Fler snittverktyg":"More cutting tools","3. Kopplingar":"3. Connectors","Stöd Klyv":"Support Klyv","Håll Klyv gratis":"Help keep Klyv free","4. Klyv och exportera":"4. Cut and export","Klyv igen":"Cut again","otät":"leaks","kropp":"body",
+"Figurer och byster":"Figures and busts","Hals":"Neck","Stift":"Pin","Sockel":"Base","Hitta hals och stift":"Find neck and pin","För byster: ett snitt vid halsen och ett där stiftet från sockeln möter kroppen. Bysten ska stå upprätt":"For busts: one cut at the neck and one where the pin from the base meets the body. The bust must stand upright","Fler snittverktyg":"More cutting tools","3. Kopplingar":"3. Connectors","Stöd Klyv":"Support Klyv","Håll Klyv gratis":"Help keep Klyv free","4. Klyv och exportera":"4. Cut and export","Klyv igen":"Cut again","otät":"leaks","kropp":"body",
 "Objektet har inga ytor":"The object has no faces","Modellen hade hål som lagades":"The model had holes that were repaired","Modellen är inte helt tät, kontrollera delarna":"The model is not fully watertight, check the parts","Normalerna rättades":"The normals were corrected",
 "Ett snitt passerade ett otätt område":"A cut passed through a leaking area","En snittyta var ojämn och fick en förenklad yta":"One cut face was uneven and was simplified","Den ritade sömmen korsar sig själv, rita om den":"The drawn seam crosses itself, draw it again","Lassot korsar sig själv, rita om det":"The lasso crosses itself, draw it again",
 ". Skivan måste omsluta hela tvärsnittet":". The disc must enclose the whole cross section","En lassodel skjuts rakt in och fick ingen koppling, limma den":"A lassoed part slides straight in and got no connector, glue it","Modellen är för tunn för att analyseras":"The model is too thin to analyse",
@@ -53,7 +53,7 @@ shutil.rmtree('build', ignore_errors=True)
 os.makedirs(out)
 os.makedirs('dist', exist_ok=True)
 used = set()
-for f in ('__init__','core','auto','figure'):
+for f in ('__init__','core','auto','figure','bust'):
     s=open(f'klyv/{f}.py').read()
     def lit(m):
         if m.group(1) in EN: used.add(m.group(1)); return '"'+EN[m.group(1)]+'"'
@@ -69,7 +69,7 @@ unused = [k for k in [*EN, *(a for a, _ in PIECES)] if k not in used]
 if unused:
     print('Translations no longer used:', unused)
 shutil.copy('klyv/blender_manifest.toml', out)
-FILES = ('blender_manifest.toml', '__init__.py', 'core.py', 'auto.py', 'figure.py')
+FILES = ('blender_manifest.toml', '__init__.py', 'core.py', 'auto.py', 'figure.py', 'bust.py')
 for name, src in (('swedish', 'klyv'), ('english', out)):
     with zipfile.ZipFile(f'dist/klyv-{name}.zip', 'w', zipfile.ZIP_DEFLATED) as z:
         for f in FILES:

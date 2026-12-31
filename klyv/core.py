@@ -566,16 +566,19 @@ def separate(bm, size, plane=None):
     if not is_main.any():
         is_main[int(diag.argmax())] = True
     mains = np.nonzero(is_main)[0]
-    if len(mains) == 1:
-        # the biggest shell is whole, but the cut may have freed another one, such as a wheel
-        grp = _freed(bm, v, inv, len(ids), *plane, size) if plane and len(ids) <= 400 else None
-        if grp is None:
-            return [bm]
+    # Shells that touch belong together. The biggest one may be whole while the cut has freed
+    # another, such as a wheel. If clothes bridge the cut, the halves of the biggest decide.
+    grp = None
+    if plane and len(mains) < len(ids) <= 400:
+        grp = _freed(bm, v, inv, len(ids), *plane, size)
+    if grp is not None and len(np.unique(grp[mains])) == len(mains):
         out = [_subset(bm, grp[inv] == g) for g in np.unique(grp)]
         bm.free()
         for b in out:
             mark_main(b)
         return out
+    if len(mains) == 1:
+        return [bm]
     owner = np.zeros(len(ids), int)
     owner[mains] = mains
     rest = np.nonzero(~is_main)[0]
