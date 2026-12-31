@@ -8,9 +8,11 @@ Klyv is free. If it saves you time, a small donation helps keep it going: **[Don
 
 ## Install
 
-1. Download [`dist/klyv-english.zip`](dist/klyv-english.zip) or [`dist/klyv-swedish.zip`](dist/klyv-swedish.zip). Do not unzip it.
+1. Download [**klyv-english.zip**](https://github.com/Virtualsweden/figure-splitter/raw/main/dist/klyv-english.zip) or [**klyv-swedish.zip**](https://github.com/Virtualsweden/figure-splitter/raw/main/dist/klyv-swedish.zip). Do not unzip it.
 2. In Blender: **Edit → Preferences → Add-ons**, open the arrow menu at the top right and choose **Install from Disk…**
 3. Press **N** in the 3D view and open the **Klyv** tab.
+
+If Blender says **File is not a zip file**, a web page was saved instead of the add-on. Delete the file and download it again with the links above. Do not use GitHub's **Code → Download ZIP**, which installs the Swedish edition.
 
 The two editions differ only in language and replace each other. Restart Blender after updating.
 
