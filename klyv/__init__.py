@@ -4,7 +4,7 @@
 bl_info = {
     "name": "Klyv",
     "author": "Jonas",
-    "version": (1, 8, 0),
+    "version": (1, 9, 0),
     "blender": (5, 3, 0),
     "location": "3D View > Sidebar (N) > Klyv",
     "description": "Split 3D models into printable parts with fitted connectors",
@@ -110,8 +110,10 @@ class KlyvScene(bpy.types.PropertyGroup):
         ("ROUND", "Round", ""), ("SQUARE", "Square", "Prevents twisting"), ("HEX", "Hexagon", "Prevents twisting")])
     count: IntProperty(name="Count per joint", default=0, min=0, max=8, description="0 = choose automatically")
     auto_size: BoolProperty(name="Automatic size", default=True)
-    diameter: FloatProperty(name="Diameter (mm)", default=6, min=.5, max=200, precision=2)
-    length: FloatProperty(name="Depth (mm)", default=8, min=.5, max=200, precision=2)
+    diameter: FloatProperty(name="Width (mm)", default=6, min=.5, max=200, precision=2,
+                            description="Across the peg. Square and hexagonal pegs are measured from flat side to flat side")
+    length: FloatProperty(name="Depth (mm)", default=8, min=.5, max=200, precision=2,
+                          description="How deep the hole goes. It is made shorter where the model is too thin")
     clearance: FloatProperty(name="Clearance (mm)", default=.15, min=0, max=2, precision=2, step=1,
                              description="Gap around the connector. About 0.15–0.25 for FDM and 0.05–0.1 for resin")
     magnet_d: FloatProperty(name="Magnet diameter (mm)", default=5, min=.5, max=100, precision=2)
@@ -120,6 +122,14 @@ class KlyvScene(bpy.types.PropertyGroup):
     explode: FloatProperty(name="Pull apart", default=0, min=0, max=2, subtype='FACTOR', update=set_explode)
     folder: StringProperty(name="Folder", subtype='DIR_PATH', default="//")
     report: StringProperty()
+    sizes: StringProperty()
+
+
+def start_size(self, _ctx):
+    """Begin with the size the cut got last time."""
+    used = self.id_data.get("klyv_size")
+    if self.own_size and used:
+        self.diameter, self.length = used
 
 
 class KlyvObject(bpy.types.PropertyGroup):
@@ -135,6 +145,12 @@ class KlyvObject(bpy.types.PropertyGroup):
     depth: FloatProperty(name="Depth (mm)", default=5, min=.2, max=1000, precision=1,
                          description="Measured from the point in the lasso nearest to the viewer")
     flip: BoolProperty(name="Swap peg side", default=False)
+    own_size: BoolProperty(name="Own peg size", default=False, update=start_size,
+                           description="Choose the size of the peg in this cut only")
+    diameter: FloatProperty(name="Width (mm)", default=6, min=.5, max=200, precision=2,
+                            description="Across the peg. Square and hexagonal pegs are measured from flat side to flat side")
+    length: FloatProperty(name="Depth (mm)", default=8, min=.5, max=200, precision=2,
+                          description="How deep the hole goes. It is made shorter where the model is too thin")
     connector: EnumProperty(name="Connector", default="SAME",
                             items=[("SAME", "Same as default", "")] + KINDS)
 
@@ -291,6 +307,8 @@ def select_only(ctx, objs):
 def read_cut(o):
     k = o.klyv
     c = dict(name=o.name, kind=k.cut, flip=k.flip, connector="" if k.connector == "SAME" else k.connector)
+    f = 1 / scale_mm(bpy.context)
+    c["size"] = (k.diameter * f, k.length * f) if k.own_size else None
     m = o.matrix_world
     if k.cut == "PLANE":
         no = m.to_3x3().inverted_safe().transposed() @ Vector((0, 0, 1))
@@ -1198,6 +1216,14 @@ class KLYV_OT_cut(Base, bpy.types.Operator):
         select_only(ctx, objs[:1])
         p.explode = p.explode
         p.report = "\n".join(r["notes"])
+        sizes, mm = {}, scale_mm(ctx)
+        for c in r["connectors"]:
+            sizes.setdefault(c["cut"], []).append((c["width"] * mm, c["f"] * mm))
+        for o in cut_objects(ctx, src):
+            if o.name in sizes:
+                o["klyv_size"] = [round(x, 1) for x in sizes[o.name][0]]
+        p.sizes = "\n".join(f"{name}: " + ", ".join(dict.fromkeys(f"{w:.1f} × {d:.1f}" for w, d in s)) + " mm"
+                            for name, s in sizes.items())
         self.report({'WARNING' if r["notes"] else 'INFO'},
                     tr("{} parts, {} connectors").format(len(r["parts"]), len(r["connectors"])))
         return {'FINISHED'}
@@ -1436,6 +1462,14 @@ class KLYV_PT_cut(Panel, bpy.types.Panel):
         if a.klyv.cut == "PLANE":
             col.prop(a.klyv, "local")
         col.prop(a.klyv, "connector")
+        kind = p.kind if a.klyv.connector == "SAME" else a.klyv.connector
+        if kind in {"PEG", "DOWEL", "BALL"}:
+            col.prop(a.klyv, "own_size")
+            if a.klyv.own_size:
+                c = col.column(align=True)
+                c.prop(a.klyv, "diameter")
+                if kind != "BALL":
+                    c.prop(a.klyv, "length")
         col.prop(a.klyv, "flip")
 
 
@@ -1472,7 +1506,15 @@ class KLYV_PT_joints(Later, bpy.types.Panel):
     bl_label = "3. Connectors"
 
     def draw(self, ctx):
-        self.layout.prop(ctx.scene.klyv, "kind", text="")
+        p, col = ctx.scene.klyv, self.layout.column()
+        col.prop(p, "kind", text="")
+        if p.kind in {"PEG", "DOWEL", "BALL"}:
+            col.prop(p, "auto_size")
+            if not p.auto_size:
+                c = col.column(align=True)
+                c.prop(p, "diameter")
+                if p.kind != "BALL":
+                    c.prop(p, "length")
 
 
 class KLYV_PT_fit(Later, bpy.types.Panel):
@@ -1491,12 +1533,6 @@ class KLYV_PT_fit(Later, bpy.types.Panel):
         if p.kind == "MAGNET":
             col.prop(p, "magnet_d")
             col.prop(p, "magnet_h")
-        else:
-            col.prop(p, "auto_size")
-            if not p.auto_size:
-                col.prop(p, "diameter")
-                if p.kind != "BALL":
-                    col.prop(p, "length")
         col.prop(p, "clearance")
         col.prop(p, "count")
 
@@ -1514,6 +1550,11 @@ class KLYV_PT_result(Later, bpy.types.Panel):
             write(col.box(), n, 'INFO')
         if not parts:
             return
+        if p.sizes:
+            b = col.box().column(align=True)
+            b.label(text="Connectors, width × depth:")
+            for n in p.sizes.split("\n"):
+                write(b, n)
         col.prop(p, "explode", slider=True)
         box = col.box().column(align=True)
         for o in parts:

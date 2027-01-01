@@ -4,7 +4,7 @@ A Blender add-on that splits any 3D model into printable parts, with pegs and ma
 
 ![A detailed pilot bust in Blender, split by Klyv into head, body and base, each in its own colour](docs/bust.webp)
 
-*A bust split into three parts: head, body and base. The Klyv panel is on the right.*
+*A bust split into three parts: head, body and base. The Klyv panel is on the right. Sculpt by [vsmodels.se](https://vsmodels.se).*
 
 Made for Blender **5.3**.
 
@@ -31,7 +31,7 @@ The panel shows one step at a time.
    - **Any model** cuts where the model narrows. **Number of parts** sets how many parts it may give.
    - **Figure** finds head, arms and legs. Move the cuts with the sliders (0 % = shoulder or hip, 50 % = around the elbow or knee).
    - **Bust** makes one clean cut at the neck, and one where the pin from the base meets the body.
-3. **Connectors** – peg, loose dowel, magnet, ball joint or none. Sizes are chosen for you; change them under **Adjust**.
+3. **Connectors** – peg, loose dowel, magnet, ball joint or none. Sizes are chosen for you. Untick **Automatic size** to set width and depth yourself, or select one cut and tick **Own peg size** to change only that one. After cutting, the sizes used are listed.
 4. **Cut and export** – press **Cut model**, rename the parts if you like, then press **Export STL** and choose a folder. Each part becomes its own file. The original is kept, hidden. **Back to the cuts** undoes it.
 
 To cut by hand, **Click** places a cut around the model where you click, **Around** cuts along a line you draw on the surface, and **Lasso** turns whatever you circle into its own part. **More cutting tools** has straight lines, free seams, planes and splitting to the printer volume.

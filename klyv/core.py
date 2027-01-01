@@ -967,7 +967,7 @@ def plan_connectors(parts, joints, orig, st, size, full):
     """Decide where every connector goes. parts: list of dicts with bvh, lo, hi, vol."""
     eps = size * 2e-4
     trees = [bvh_tris(j["tris"]) for j in joints]
-    placed, todo, skipped, blocked = [], [], 0, 0
+    placed, todo, skipped, blocked, big = [], [], 0, 0, []
 
     def which(p):
         for i, q in enumerate(parts):
@@ -980,6 +980,8 @@ def plan_connectors(parts, joints, orig, st, size, full):
         if kind == "NONE":
             continue
         others = [t for i, t in enumerate(trees) if i != ji]
+        auto = st.auto_size and not j.get("size")
+        flat = math.cos(math.pi / SEGS[st.shape]) if kind in {"PEG", "DOWEL"} else 1     # width is measured on the flats
 
         def dist(p):
             d = orig.find_nearest(p)[3]
@@ -988,7 +990,7 @@ def plan_connectors(parts, joints, orig, st, size, full):
             return d
 
         def room(p, dr, part, r, want):
-            wall = max(.8 * st.mm, .25 * r) if st.auto_size and kind != "MAGNET" else .5 * st.mm
+            wall = max(.8 * st.mm, .25 * r) if auto and kind != "MAGNET" else .5 * st.mm
             step, t, ok = max(r * .25, want / 40), 0.0, 0.0
             u, w, _ = basis(dr)
             ring = [(u * math.cos(k * math.pi / 4) + w * math.sin(k * math.pi / 4)) * r for k in range(8)]
@@ -1032,7 +1034,7 @@ def plan_connectors(parts, joints, orig, st, size, full):
                 if deep_m < {"MAGNET": need_m * .999, "DOWEL": r, "BALL": need_m * .3}.get(kind, r * .25):
                     continue
                 todo.append(dict(kind=kind, p=p.copy(), n=to_f.copy(), r=r, f=deep_f, m=deep_m,
-                                 male=male, female=female, shape=st.shape))
+                                 male=male, female=female, shape=st.shape, cut=j.get("name", ""), width=2 * r * flat))
                 placed.append((p - to_f * deep_m, p + to_f * deep_f, r))
                 got += 1
             return got
@@ -1075,23 +1077,33 @@ def plan_connectors(parts, joints, orig, st, size, full):
 
             if kind == "MAGNET":
                 r, length = st.magnet_d / 2 + st.clearance, st.magnet_h + st.clearance
-            elif st.auto_size:
+            elif auto:
                 r = min(max(.42 * d0, 1.0 * st.mm), 8 * st.mm)
                 length = r * 2.4
             else:
-                r, length = st.diameter / 2, st.length
+                wide, length = j.get("size") or (st.diameter, st.length)
+                r = wide / 2 / flat
             if kind == "BALL":
                 length = r * 1.6
             got = 0
             for _try in range(9):
                 got = place(j, kind, smp, r, length, male, female, female == a)
-                if got or kind == "MAGNET" or not st.auto_size or r * .8 < .5 * st.mm:
+                if got or kind == "MAGNET" or not auto or r * .8 < .5 * st.mm:
                     break
                 r *= .8
                 length *= .8
+            if not got and not auto and kind != "MAGNET":     # too big: find out what would fit
+                asked, n = r, len(todo)
+                while r > .5 * st.mm and not got:
+                    r *= .93
+                    got = place(j, kind, smp, r, r * 1.6 if kind == "BALL" else length, male, female, female == a)
+                if got:
+                    del todo[n:], placed[n:]
+                    big.append((j.get("name", ""), 2 * asked * flat / st.mm, 2 * r * flat / st.mm))
+                    continue
             if not got:
                 skipped += 1
-    return todo, skipped, blocked
+    return todo, skipped, blocked, big
 
 
 def _seg_dist(q, a, b):
@@ -1208,10 +1220,10 @@ def run(obj, cuts, st, depsgraph):
             continue
         if cut["kind"] == "LASSO":
             plug = cut["mode"] == "DEPTH"      # a plug is joined at its flat bottom only
-            joints.append(dict(tris=walls, planar=False, lasso=True, flip=cut["flip"],
+            joints.append(dict(tris=walls, planar=False, name=cut["name"], size=cut.get("size"), lasso=True, flip=cut["flip"],
                                kind="NONE" if plug else cut["connector"]))
             if plug:
-                joints.append(dict(tris=back, planar=True, kind=cut["connector"], flip=cut["flip"]))
+                joints.append(dict(tris=back, planar=True, name=cut["name"], size=cut.get("size"), kind=cut["connector"], flip=cut["flip"]))
             continue
         if cut["kind"] == "RIBBON":
             n, f = cut["near"], cut["far"]
@@ -1222,7 +1234,7 @@ def run(obj, cuts, st, depsgraph):
             tris = [np.array(q)]
         if cut["kind"] == "LOOP":
             tris = [cut["verts"][cut["tris"]]]
-        joints.append(dict(tris=np.concatenate(tris), planar=cut["kind"] == "PLANE",
+        joints.append(dict(tris=np.concatenate(tris), planar=cut["kind"] == "PLANE", name=cut["name"], size=cut.get("size"),
                            kind=cut["connector"], flip=cut["flip"]))
 
     parts = []
@@ -1236,13 +1248,15 @@ def run(obj, cuts, st, depsgraph):
         parts.append(dict(me=me, bvh=bvh_of(me), lo=v.min(0), hi=v.max(0), vol=abs(volume(me))))
     parts.sort(key=lambda p: -p["vol"])
 
-    todo, skipped, blocked = [], 0, 0
+    todo, skipped, blocked, big = [], 0, 0, []
     if joints:
         full, orig = outer_bvh(first, joints, size)
-        todo, skipped, blocked = plan_connectors(parts, joints, orig, st, size, full)
+        todo, skipped, blocked, big = plan_connectors(parts, joints, orig, st, size, full)
     bpy.data.meshes.remove(first)
     if blocked:
         notes.append(tr("A lassoed part slides straight in and got no connector, glue it"))
+    for name, asked, fits in big:
+        notes.append(name + tr(": a {:.1f} mm connector is too big, at most {:.1f} mm fits").format(asked, math.floor(fits * 10) / 10))
     if skipped:
         notes.append(tr("{} joint(s) were too small for a connector").format(skipped))
     add, sub, pins = {}, {}, []

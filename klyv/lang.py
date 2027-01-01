@@ -239,6 +239,13 @@ SV = {
     'No line found all the way around from there, click another place': 'Hittade ingen linje hela varvet runt därifrån, klicka på ett annat ställe',
     'This line would also cut through other parts of the model. Backspace: undo. Enter: use it anyway':
         'Den här linjen skulle också skära genom andra delar av modellen. Backsteg: ångra. Enter: använd den ändå',
+    'Width (mm)': 'Bredd (mm)',
+    'Across the peg. Square and hexagonal pegs are measured from flat side to flat side': 'Tvärs över tappen. Fyrkantiga och sexkantiga tappar mäts från plan sida till plan sida',
+    'How deep the hole goes. It is made shorter where the model is too thin': 'Hur djupt hålet går. Det blir grundare där modellen är för tunn',
+    'Own peg size': 'Egen tappstorlek',
+    'Choose the size of the peg in this cut only': 'Välj tappens storlek bara för det här snittet',
+    'Connectors, width × depth:': 'Kopplingar, bredd × djup:',
+    ': a {:.1f} mm connector is too big, at most {:.1f} mm fits': ': en koppling på {:.1f} mm är för stor, högst {:.1f} mm får plats',
 }
 LANGUAGES = {"sv": SV}
 
