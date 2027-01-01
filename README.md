@@ -2,6 +2,10 @@
 
 A Blender add-on that splits any 3D model into printable parts, with pegs and matching holes at every joint. It can also find head, arms and legs on standing figures, and the neck and pin on busts.
 
+![A detailed pilot bust in Blender, split by Klyv into head, body and base, each in its own colour](docs/bust.webp)
+
+*A bust split into three parts: head, body and base. The Klyv panel is on the right.*
+
 Made for Blender **5.3**.
 
 Klyv is free. If it saves you time, a small donation helps keep it going: **[Donate with PayPal](https://www.paypal.com/donate/?hosted_button_id=F3PD9DGKTQ7RC)**
