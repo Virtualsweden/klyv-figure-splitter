@@ -4,7 +4,7 @@
 bl_info = {
     "name": "Klyv",
     "author": "Jonas",
-    "version": (1, 9, 0),
+    "version": (1, 10, 0),
     "blender": (5, 3, 0),
     "location": "3D View > Sidebar (N) > Klyv",
     "description": "Split 3D models into printable parts with fitted connectors",
@@ -145,8 +145,11 @@ class KlyvObject(bpy.types.PropertyGroup):
     depth: FloatProperty(name="Depth (mm)", default=5, min=.2, max=1000, precision=1,
                          description="Measured from the point in the lasso nearest to the viewer")
     flip: BoolProperty(name="Swap peg side", default=False)
-    own_size: BoolProperty(name="Own peg size", default=False, update=start_size,
-                           description="Choose the size of the peg in this cut only")
+    own_size: BoolProperty(name="Own size", default=False, update=start_size,
+                           description="Give the connectors in this cut a size of their own")
+    count: IntProperty(name="Count", default=0, min=0, max=8, description="0 = choose automatically")
+    magnet_d: FloatProperty(name="Magnet diameter (mm)", default=5, min=.5, max=100, precision=2)
+    magnet_h: FloatProperty(name="Magnet height (mm)", default=2, min=.5, max=100, precision=2)
     diameter: FloatProperty(name="Width (mm)", default=6, min=.5, max=200, precision=2,
                             description="Across the peg. Square and hexagonal pegs are measured from flat side to flat side")
     length: FloatProperty(name="Depth (mm)", default=8, min=.5, max=200, precision=2,
@@ -304,11 +307,19 @@ def select_only(ctx, objs):
         ctx.view_layer.objects.active = objs[0]
 
 
+def kind_of(o):
+    """The kind of connector a cut gets."""
+    k = o.klyv.connector
+    return bpy.context.scene.klyv.kind if k == "SAME" else k
+
+
 def read_cut(o):
     k = o.klyv
     c = dict(name=o.name, kind=k.cut, flip=k.flip, connector="" if k.connector == "SAME" else k.connector)
     f = 1 / scale_mm(bpy.context)
-    c["size"] = (k.diameter * f, k.length * f) if k.own_size else None
+    if k.own_size:
+        magnet = kind_of(o) == "MAGNET"
+        c.update(size=(k.magnet_d * f, k.magnet_h * f) if magnet else (k.diameter * f, k.length * f), count=k.count)
     m = o.matrix_world
     if k.cut == "PLANE":
         no = m.to_3x3().inverted_safe().transposed() @ Vector((0, 0, 1))
@@ -1220,7 +1231,7 @@ class KLYV_OT_cut(Base, bpy.types.Operator):
         for c in r["connectors"]:
             sizes.setdefault(c["cut"], []).append((c["width"] * mm, c["f"] * mm))
         for o in cut_objects(ctx, src):
-            if o.name in sizes:
+            if o.name in sizes and kind_of(o) != "MAGNET":
                 o["klyv_size"] = [round(x, 1) for x in sizes[o.name][0]]
         p.sizes = "\n".join(f"{name}: " + ", ".join(dict.fromkeys(f"{w:.1f} × {d:.1f}" for w, d in s)) + " mm"
                             for name, s in sizes.items())
@@ -1462,14 +1473,6 @@ class KLYV_PT_cut(Panel, bpy.types.Panel):
         if a.klyv.cut == "PLANE":
             col.prop(a.klyv, "local")
         col.prop(a.klyv, "connector")
-        kind = p.kind if a.klyv.connector == "SAME" else a.klyv.connector
-        if kind in {"PEG", "DOWEL", "BALL"}:
-            col.prop(a.klyv, "own_size")
-            if a.klyv.own_size:
-                c = col.column(align=True)
-                c.prop(a.klyv, "diameter")
-                if kind != "BALL":
-                    c.prop(a.klyv, "length")
         col.prop(a.klyv, "flip")
 
 
@@ -1515,6 +1518,24 @@ class KLYV_PT_joints(Later, bpy.types.Panel):
                 c.prop(p, "diameter")
                 if p.kind != "BALL":
                     c.prop(p, "length")
+
+
+class KLYV_PT_sizes(Later, bpy.types.Panel):
+    bl_label = "Size for each cut"
+    bl_parent_id = "KLYV_PT_joints"
+
+    def draw(self, ctx):
+        col = self.layout.column()
+        for o in cut_objects(ctx, model(ctx)):
+            k, kind = o.klyv, kind_of(o)
+            c = col.column(align=True)
+            c.enabled = kind != "NONE"
+            c.prop(k, "own_size", text=o.name, translate=False, toggle=True,
+                   icon='DOWNARROW_HLT' if k.own_size else 'RIGHTARROW')
+            if k.own_size and kind != "NONE":
+                for name in {"MAGNET": ("magnet_d", "magnet_h"), "BALL": ("diameter",)}.get(kind, ("diameter", "length")):
+                    c.prop(k, name)
+                c.prop(k, "count")
 
 
 class KLYV_PT_fit(Later, bpy.types.Panel):
@@ -1583,7 +1604,7 @@ class KLYV_PT_support(Panel, bpy.types.Panel):
 CLASSES = (KlyvScene, KlyvObject, KLYV_OT_use_active, KLYV_OT_figure, KLYV_OT_bust, KLYV_OT_click, KLYV_OT_suggest, KLYV_OT_grid, KLYV_OT_add_plane,
            KLYV_OT_from_selection, KLYV_OT_draw, KLYV_OT_around, KLYV_OT_ridge, KLYV_OT_pick, KLYV_OT_slide, KLYV_OT_remove_cut, KLYV_OT_cut,
            KLYV_OT_restore, KLYV_OT_colors, KLYV_OT_export,
-           KLYV_PT_model, KLYV_PT_size, KLYV_PT_cuts, KLYV_PT_cut, KLYV_PT_more, KLYV_PT_joints, KLYV_PT_fit, KLYV_PT_result,
+           KLYV_PT_model, KLYV_PT_size, KLYV_PT_cuts, KLYV_PT_cut, KLYV_PT_more, KLYV_PT_joints, KLYV_PT_sizes, KLYV_PT_fit, KLYV_PT_result,
            KLYV_PT_support)
 
 

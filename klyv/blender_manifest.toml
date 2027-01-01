@@ -1,6 +1,6 @@
 schema_version = "1.0.0"
 id = "klyv"
-version = "1.9.0"
+version = "1.10.0"
 name = "Klyv"
 tagline = "Split 3D models into printable parts with fitted connectors"
 maintainer = "Jonas"

@@ -31,7 +31,7 @@ The panel shows one step at a time.
    - **Any model** cuts where the model narrows. **Number of parts** sets how many parts it may give.
    - **Figure** finds head, arms and legs. Move the cuts with the sliders (0 % = shoulder or hip, 50 % = around the elbow or knee).
    - **Bust** makes one clean cut at the neck, and one where the pin from the base meets the body.
-3. **Connectors** – peg, loose dowel, magnet, ball joint or none. Sizes are chosen for you. Untick **Automatic size** to set width and depth yourself, or select one cut and tick **Own peg size** to change only that one. After cutting, the sizes used are listed.
+3. **Connectors** – peg, loose dowel, magnet, ball joint or none. Sizes are chosen for you. Untick **Automatic size** to set width and depth yourself, or click a cut under **Size for each cut** to give it its own size and number of connectors. This works for magnets too, and also after cutting: change the size and press **Cut again**. After cutting, the sizes used are listed.
 4. **Cut and export** – press **Cut model**, rename the parts if you like, then press **Export STL** and choose a folder. Each part becomes its own file. The original is kept, hidden. **Back to the cuts** undoes it.
 
 To cut by hand, **Click** places a cut around the model where you click, **Around** cuts along a line you draw on the surface, and **Lasso** turns whatever you circle into its own part. **More cutting tools** has straight lines, free seams, planes and splitting to the printer volume.

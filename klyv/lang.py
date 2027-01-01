@@ -242,10 +242,12 @@ SV = {
     'Width (mm)': 'Bredd (mm)',
     'Across the peg. Square and hexagonal pegs are measured from flat side to flat side': 'Tvärs över tappen. Fyrkantiga och sexkantiga tappar mäts från plan sida till plan sida',
     'How deep the hole goes. It is made shorter where the model is too thin': 'Hur djupt hålet går. Det blir grundare där modellen är för tunn',
-    'Own peg size': 'Egen tappstorlek',
-    'Choose the size of the peg in this cut only': 'Välj tappens storlek bara för det här snittet',
+    'Own size': 'Egen storlek',
+    'Give the connectors in this cut a size of their own': 'Ge kopplingarna i det här snittet en egen storlek',
     'Connectors, width × depth:': 'Kopplingar, bredd × djup:',
     ': a {:.1f} mm connector is too big, at most {:.1f} mm fits': ': en koppling på {:.1f} mm är för stor, högst {:.1f} mm får plats',
+    'Size for each cut': 'Storlek för varje snitt',
+    'Count': 'Antal',
 }
 LANGUAGES = {"sv": SV}
 

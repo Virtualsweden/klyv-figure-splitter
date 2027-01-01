@@ -1010,7 +1010,7 @@ def plan_connectors(parts, joints, orig, st, size, full):
             if not fits:
                 return 0
             spread = max((s[1] - fits[0][1]).length for s in fits)
-            want_n = st.count or (2 if spread > 5 * r and kind != "BALL" else 1)
+            want_n = (j.get("count") or 0 if j.get("size") else st.count) or (2 if spread > 5 * r and kind != "BALL" else 1)
             if want_n == 1:
                 order = fits
             else:
@@ -1076,7 +1076,8 @@ def plan_connectors(parts, joints, orig, st, size, full):
                 male, female = female, male
 
             if kind == "MAGNET":
-                r, length = st.magnet_d / 2 + st.clearance, st.magnet_h + st.clearance
+                wide, deep = j.get("size") or (st.magnet_d, st.magnet_h)
+                r, length = wide / 2 + st.clearance, deep + st.clearance
             elif auto:
                 r = min(max(.42 * d0, 1.0 * st.mm), 8 * st.mm)
                 length = r * 2.4
@@ -1220,10 +1221,10 @@ def run(obj, cuts, st, depsgraph):
             continue
         if cut["kind"] == "LASSO":
             plug = cut["mode"] == "DEPTH"      # a plug is joined at its flat bottom only
-            joints.append(dict(tris=walls, planar=False, name=cut["name"], size=cut.get("size"), lasso=True, flip=cut["flip"],
+            joints.append(dict(tris=walls, planar=False, name=cut["name"], size=cut.get("size"), count=cut.get("count"), lasso=True, flip=cut["flip"],
                                kind="NONE" if plug else cut["connector"]))
             if plug:
-                joints.append(dict(tris=back, planar=True, name=cut["name"], size=cut.get("size"), kind=cut["connector"], flip=cut["flip"]))
+                joints.append(dict(tris=back, planar=True, name=cut["name"], size=cut.get("size"), count=cut.get("count"), kind=cut["connector"], flip=cut["flip"]))
             continue
         if cut["kind"] == "RIBBON":
             n, f = cut["near"], cut["far"]
@@ -1234,7 +1235,7 @@ def run(obj, cuts, st, depsgraph):
             tris = [np.array(q)]
         if cut["kind"] == "LOOP":
             tris = [cut["verts"][cut["tris"]]]
-        joints.append(dict(tris=np.concatenate(tris), planar=cut["kind"] == "PLANE", name=cut["name"], size=cut.get("size"),
+        joints.append(dict(tris=np.concatenate(tris), planar=cut["kind"] == "PLANE", name=cut["name"], size=cut.get("size"), count=cut.get("count"),
                            kind=cut["connector"], flip=cut["flip"]))
 
     parts = []
