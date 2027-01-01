@@ -231,6 +231,14 @@ SV = {
     'Any kind of model. Cuts where it narrows': 'Alla sorters modeller. Snitt där den smalnar av',
     'A standing figure. Cuts off head, arms and legs': 'En stående figur. Delar av huvud, armar och ben',
     'A bust. Cuts at the neck and where the pin from the base meets the body': 'En byst. Snitt vid halsen och där stiftet från sockeln möter kroppen',
+    'Follow an edge': 'Följ en kant',
+    'Edge': 'Kant',
+    'Click a crease or an edge, such as where the neck meets the collar. The line is followed all the way around, and the cut lies exactly on it': 'Klicka på en skåra eller kant, till exempel där halsen möter kragen. Linjen följs hela varvet runt och snittet hamnar exakt på den',
+    'Click a crease or an edge. Click again to pull the line to another place. Enter: done. Backspace: undo. Esc cancels': 'Klicka på en skåra eller kant. Klicka igen för att dra linjen till ett annat ställe. Enter: klar. Backsteg: ångra. Esc avbryter',
+    'Click a crease or an edge first': 'Klicka på en skåra eller kant först',
+    'No line found all the way around from there, click another place': 'Hittade ingen linje hela varvet runt därifrån, klicka på ett annat ställe',
+    'This line would also cut through other parts of the model. Backspace: undo. Enter: use it anyway':
+        'Den här linjen skulle också skära genom andra delar av modellen. Backsteg: ångra. Enter: använd den ändå',
 }
 LANGUAGES = {"sv": SV}
 

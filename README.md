@@ -32,6 +32,12 @@ The panel shows one step at a time.
 
 To cut by hand, **Click** places a cut around the model where you click, **Around** cuts along a line you draw on the surface, and **Lasso** turns whatever you circle into its own part. **More cutting tools** has straight lines, free seams, planes and splitting to the printer volume.
 
+**Follow an edge** makes a cut exactly along a crease or an edge, such as where the neck meets the collar:
+
+1. Click the crease where you can see it, not the rim of a collar in front of it. The line is followed all the way around. Blue parts are guesses, where no clear crease was found.
+2. Turn the model and check the line. Click where it should pass instead, if needed.
+3. Press Enter. Backspace undoes the last click.
+
 **Around** lets you turn the view while you draw:
 
 1. Drag or click on the model.
@@ -53,6 +59,7 @@ To cut by hand, **Click** places a cut around the model where you click, **Aroun
 | `klyv/figure.py` | Finds head, arms and legs |
 | `klyv/bust.py` | Finds the neck and the pin of a bust |
 | `klyv/loop.py` | Cuts along a line drawn around the model |
+| `klyv/ridge.py` | Follows a crease or an edge and cuts exactly on it |
 | `klyv/core.py` | Cutting, capping and connectors |
 | `klyv/auto.py` | Natural seams, and moving a cut along the model |
 | `build.py` | Builds `dist/klyv.zip` and checks that every text is translated |

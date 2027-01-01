@@ -873,6 +873,17 @@ def loop_cut(bm, v, t, n, size):
     return ([bm] if hit else None), True
 
 
+def exact_cut(bm, cut, size):
+    """Cut one piece by splitting its surface along the line. None if the line is not on it."""
+    from .ridge import split
+    got = split(bm, cut["verts"][:cut["n"]], size)
+    if got is None:
+        return None, True
+    new, cut["verts"], cut["tris"], ok = got
+    bm.free()
+    return separate(new, size), ok
+
+
 # ----------------------------------------------------------------- connectors
 
 def lathe(rings, segs, mat):
@@ -1172,7 +1183,11 @@ def run(obj, cuts, st, depsgraph):
                 tris.append(t)
             else:
                 if cut["kind"] == "LOOP":
-                    got, ok = loop_cut(b, cut["verts"], cut["tris"], cut["n"], size)
+                    got = None
+                    if cut.get("exact"):
+                        got, ok = exact_cut(b, cut, size)
+                    if got is None:
+                        got, ok = loop_cut(b, cut["verts"], cut["tris"], cut["n"], size)
                     if got and len(got) == 1:
                         notes.append(cut["name"] + tr(": the cut did not free a part (ring shape?)"))
                 else:

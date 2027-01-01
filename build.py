@@ -1,7 +1,7 @@
 """Build dist/klyv.zip. Stops if a text lacks a translation in klyv/lang.py."""
 import ast, os, re, sys, zipfile
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
-CODE = ('__init__', 'core', 'auto', 'figure', 'bust', 'loop', 'lang')
+CODE = ('__init__', 'core', 'auto', 'figure', 'bust', 'loop', 'ridge', 'lang')
 SAME = re.compile(r'Klyv( cuts)?|[A-Z_]+|[a-z]+(_[a-z]+)+|\.0f|Diameter \(mm\)|Arm \d|Lasso|Magnet|[XYZ]|//|\W*|3D View.*|Mesh|Jonas|Bambu.*|Prusa.*|Ender.*')     # alike in every language
 
 lang = ast.parse(open('klyv/lang.py', encoding='utf-8').read())

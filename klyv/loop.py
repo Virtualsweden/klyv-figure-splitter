@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Cuts along a closed line drawn on the surface, from as many directions as needed."""
+import math
+
 import bpy
 import numpy as np
 from mathutils import Vector
@@ -81,9 +83,10 @@ def trace(tree, pts, size):
     return p
 
 
-def skin(loop):
+def skin(loop, exact=False):
     """Smooth surface stretched over a closed line, like a soap film. The first vertices are
-    the line itself. Returns (vertices, triangles)."""
+    the line itself. Returns (vertices, triangles). exact: the line follows the mesh step by
+    step and may fold a little when seen from above, so it is laid out along a smoother one."""
     p = np.asarray(loop, float)
     n = len(p)
     c = p.mean(0)
@@ -94,6 +97,49 @@ def skin(loop):
         raise KlyvError(tr(CROSSED))
     u, w, z = (np.array(x) for x in basis(Vector(normal / ln)))
     flat = np.stack([(p - c) @ u, (p - c) @ w], 1)
+    if exact:
+        at = np.cumsum(np.linalg.norm(p - np.roll(p, 1, 0), axis=1)) / length * 2 * math.pi
+        last = np.stack([np.cos(at), np.sin(at)], 1) * length / 2 / math.pi      # a circle always works
+        for rounds in (3, 12, 50, 200, None):
+            if rounds is None:
+                flat = last if _area2(flat) > 0 else last * (1, -1)
+            else:
+                for _ in range(rounds):
+                    flat = flat * .5 + (np.roll(flat, 1, 0) + np.roll(flat, -1, 0)) * .25
+            try:
+                xy, t, inner = _layout(flat, length)
+            except KlyvError:
+                if rounds is None:
+                    raise
+                continue
+            break
+        # a side between two points of the line may already be an edge of the model: give it a middle
+        half = {(int(x), int(y)): k for k, f in enumerate(t) for x, y in ((f[0], f[1]), (f[1], f[2]), (f[2], f[0]))}
+        mids = {}
+        for x, y in half:
+            if x < y < n and y - x not in (1, n - 1):
+                mids[x, y] = mids[y, x] = n + inner + len(mids) // 2
+        out = []
+        for f in t.tolist():
+            ring = []
+            for x, y in ((f[0], f[1]), (f[1], f[2]), (f[2], f[0])):
+                ring += [x] + ([mids[x, y]] if (x, y) in mids else [])
+            first = next((k for k, x in enumerate(ring) if x >= n + inner), 0)      # fan from a middle
+            ring = ring[first:] + ring[:first]
+            out += [(ring[0], ring[k], ring[k + 1]) for k in range(1, len(ring) - 1)]
+        t = np.array(out)
+        q = np.vstack([p, np.zeros((inner + len(mids) // 2, 3))])
+        _relax(q, t, n)
+        return q, t
+    xy, t, inner = _layout(flat, length)
+    h = np.concatenate([(p - c) @ z, np.zeros(inner)])
+    _relax(h, t, n)
+    return c + xy[:, :1] * u + xy[:, 1:] * w + h[:, None] * z, t
+
+
+def _layout(flat, length):
+    """Triangles filling a closed 2D line, with even points inside: (points, triangles, how many inside)."""
+    n = len(flat)
     segs = [(i, (i + 1) % n) for i in range(n)]
     if _area2(flat) < 0:
         segs = [(b, a) for a, b in segs]
@@ -113,16 +159,20 @@ def skin(loop):
     if tris is None:
         raise KlyvError(tr(CROSSED))
     t = np.array(tris)
-    h = np.concatenate([(p - c) @ z, np.zeros(len(inner))])
-    if inner:                                    # every inner height is the mean of its neighbours
-        N = len(xy)
-        A = np.zeros((N, N))
-        for i, j in ((0, 1), (1, 2), (2, 0)):
-            A[t[:, i], t[:, j]] = A[t[:, j], t[:, i]] = 1
-        L = np.diag(A.sum(1)) - A
-        used = np.arange(n, N)[A[n:].sum(1) > 0]
-        h[used] = np.linalg.solve(L[np.ix_(used, used)], A[np.ix_(used, np.arange(n))] @ h[:n])
-    return c + xy[:, :1] * u + xy[:, 1:] * w + h[:, None] * z, t
+    return xy, t, len(inner)
+
+
+def _relax(h, t, n):
+    """Set everything after the first n rows to the mean of its neighbours."""
+    N = len(h)
+    if N == n:
+        return
+    A = np.zeros((N, N))
+    for i, j in ((0, 1), (1, 2), (2, 0)):
+        A[t[:, i], t[:, j]] = A[t[:, j], t[:, i]] = 1
+    L = np.diag(A.sum(1)) - A
+    used = np.arange(n, N)[A[n:].sum(1) > 0]
+    h[used] = np.linalg.solve(L[np.ix_(used, used)], A[np.ix_(used, np.arange(n))] @ h[:n])
 
 
 def blade(v, t, n, margin, thick):

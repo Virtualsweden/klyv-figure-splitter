@@ -4,7 +4,7 @@
 bl_info = {
     "name": "Klyv",
     "author": "Jonas",
-    "version": (1, 7, 0),
+    "version": (1, 8, 0),
     "blender": (5, 3, 0),
     "location": "3D View > Sidebar (N) > Klyv",
     "description": "Split 3D models into printable parts with fitted connectors",
@@ -24,7 +24,7 @@ from bpy_extras import view3d_utils
 from gpu_extras.batch import batch_for_shader
 from mathutils import Matrix, Vector
 
-from . import auto, bust, core, figure, lang, loop
+from . import auto, bust, core, figure, lang, loop, ridge
 from .lang import t as tr
 
 KINDS = [
@@ -300,7 +300,7 @@ def read_cut(o):
             flat.col[2] = (*no.normalized(), 0)
             c["local"] = flat.inverted_safe()
     elif k.cut == "LOOP":
-        c.update(verts=np.array([(m @ x.co)[:] for x in o.data.vertices]), n=o["klyv_loop"],
+        c.update(verts=np.array([(m @ x.co)[:] for x in o.data.vertices]), n=o["klyv_loop"], exact=bool(o.get("klyv_exact")),
                  tris=np.array([f.vertices[:] for f in o.data.polygons]))
     else:
         v = [m @ x.co for x in o.data.vertices]
@@ -746,24 +746,26 @@ def cut_from_loop(ctx, pts):
     src = ctx.scene.klyv.source
     lo, hi = world_bounds(src)
     line = loop.trace(loop.surface(src, ctx.evaluated_depsgraph_get()), pts, float(np.linalg.norm(hi - lo)))
-    if line is None:
-        return None
-    v, t = loop.skin(line)
+    return None if line is None else line_cut(ctx, src, line)
+
+
+def line_cut(ctx, src, line, exact=False):
+    """A cut from a closed line of points on the surface."""
+    v, t = loop.skin(line, exact)
     mid = Vector(line.mean(0))
     me = bpy.data.meshes.new("Line")
     me.from_pydata((v - np.array(mid)).tolist(), [], t.tolist())
     o = new_cut(ctx, src, "LOOP", me, Matrix.Translation(mid), False)
-    o.name = tr("Line")
+    o.name = tr("Edge") if exact else tr("Line")
     o.show_wire = False
     o["klyv_loop"] = len(line)
+    if exact:
+        o["klyv_exact"] = True
     return o
 
 
-class KLYV_OT_around(Base, bpy.types.Operator):
-    bl_idname = "klyv.around"
-    bl_label = "Draw around"
-    bl_description = ("Draw a cut on the surface, all the way around. Drag or click, turn the view with the middle button "
-                      "and carry on. End at the starting point or press Enter")
+class OnSurface(Base):
+    """Drawing on the model while the view stays free to turn."""
     NAVIGATE = ('MIDDLEMOUSE', 'WHEEL', 'NUMPAD', 'TRACKPAD', 'MOUSEROTATE', 'MOUSESMARTZOOM', 'NDOF', 'TIMER')
 
     def invoke(self, ctx, _event):
@@ -890,6 +892,131 @@ class KLYV_OT_around(Base, bpy.types.Operator):
         if ev.type == 'LEFTMOUSE' or ev.type.startswith(self.NAVIGATE) or 'MOUSEMOVE' in ev.type:
             return {'PASS_THROUGH'}
         return {'RUNNING_MODAL'}                  # no other shortcuts while drawing
+
+
+class KLYV_OT_around(Base, bpy.types.Operator):
+    bl_idname = "klyv.around"
+    bl_label = "Draw around"
+    bl_description = ("Draw a cut on the surface, all the way around. Drag or click, turn the view with the middle button "
+                      "and carry on. End at the starting point or press Enter")
+
+
+class KLYV_OT_ridge(OnSurface, bpy.types.Operator):
+    bl_idname = "klyv.ridge"
+    bl_label = "Follow an edge"
+    bl_description = ("Click a crease or an edge, such as where the neck meets the collar. The line is followed all the "
+                      "way around, and the cut lies exactly on it")
+    HELP = ("Click a crease or an edge. Click again to pull the line to another place. "
+            "Enter: done. Backspace: undo. Esc cancels")
+    BLOCKED = "This line would also cut through other parts of the model. Backspace: undo. Enter: use it anyway"
+
+    def invoke(self, ctx, event):
+        if ctx.area is None or ctx.area.type != 'VIEW_3D':
+            return {'CANCELLED'}
+        ctx.window.cursor_set('WAIT')
+        try:
+            self.ridge = ridge.Ridge(ctx.scene.klyv.source, ctx.evaluated_depsgraph_get())
+        except core.KlyvError as ex:
+            self.report({'ERROR'}, str(ex))
+            return {'CANCELLED'}
+        finally:
+            ctx.window.cursor_set('DEFAULT')
+        self.clicks, self.way, self.found, self.hover = [], 1, None, None
+        got = super().invoke(ctx, event)
+        self.area.header_text_set(tr(self.HELP))
+        return got
+
+    def paint(self):
+        view, lift = gpu.state.viewport_get()[2:], self.size * 1e-3
+        toward = self.rv3d.view_rotation @ Vector((0, 0, lift))
+        orange, grey = (1, .35, .05), (.25, .6, 1)
+        gpu.state.blend_set('ALPHA')
+        for test, alpha in (('NONE', .3), ('LESS_EQUAL', 1)):
+            gpu.state.depth_test_set(test)
+            if self.found:
+                pts, clear = self.found
+                pos = [Vector(p) + toward for p in pts]
+                col = [(*(orange if c > .15 else grey), alpha) for c in clear]
+                sh = gpu.shader.from_builtin('POLYLINE_FLAT_COLOR')
+                sh.bind()
+                sh.uniform_float("viewportSize", view)
+                sh.uniform_float("lineWidth", 3)
+                batch_for_shader(sh, 'LINE_STRIP', {"pos": pos + pos[:1], "color": col + col[:1]}).draw(sh)
+            sh = gpu.shader.from_builtin('UNIFORM_COLOR')
+            sh.bind()
+            dots = [(Vector(self.ridge.v[i]) + toward, 9, orange) for i in self.clicks]
+            if self.hover is not None:
+                dots.append((Vector(self.ridge.v[self.hover]) + toward, 11, (1, 1, 1)))
+            for at, wide, color in dots:
+                gpu.state.point_size_set(wide)
+                sh.uniform_float("color", (*color, alpha))
+                batch_for_shader(sh, 'POINTS', {"pos": [at]}).draw(sh)
+        gpu.state.depth_test_set('NONE')
+        gpu.state.blend_set('NONE')
+
+    def snap(self, ctx, xy):
+        """The crease nearest to the mouse, within a few pixels."""
+        h = self.hit(ctx, xy)
+        if h is None:
+            return None
+        side = view3d_utils.region_2d_to_location_3d(
+            self.region, self.rv3d, (xy[0] + 16 * ctx.preferences.system.ui_scale, xy[1]), h[0])
+        reach = min(max((side - h[0]).length, self.ridge.r), self.size * .05)
+        return self.ridge.snap(h[0], reach, self.way if self.clicks else 0)
+
+    def update(self, ctx):
+        ctx.window.cursor_set('WAIT')
+        self.found = self.ridge.line(self.clicks, self.way) if self.clicks else None
+        ctx.window.cursor_set('CROSSHAIR')
+        free = self.found is None or self.ridge.free(self.found[0])
+        self.area.header_text_set(tr(self.HELP if free else self.BLOCKED))
+        return self.found is not None
+
+    def modal(self, ctx, ev):
+        self.area.tag_redraw()
+        xy = (ev.mouse_x - self.region.x, ev.mouse_y - self.region.y)
+        press = ev.value in {'PRESS', 'DOUBLE_CLICK'}
+        if ev.type in {'ESC', 'RIGHTMOUSE'}:
+            self.finish(ctx)
+            return {'CANCELLED'}
+        if ev.type in {'RET', 'NUMPAD_ENTER'} and press:
+            self.finish(ctx)
+            if not self.found:
+                self.report({'WARNING'}, tr("Click a crease or an edge first"))
+                return {'CANCELLED'}
+            try:
+                o = line_cut(ctx, ctx.scene.klyv.source, self.found[0], True)
+            except core.KlyvError as ex:
+                self.report({'ERROR'}, str(ex))
+                return {'CANCELLED'}
+            select_only(ctx, [o])
+            return {'FINISHED'}
+        if press and (ev.type == 'BACK_SPACE' or ev.type == 'Z' and (ev.ctrl or ev.oskey)):
+            if self.clicks:
+                self.clicks.pop()
+                self.update(ctx)
+            return {'RUNNING_MODAL'}
+        on = over_canvas(self.area, self.region, ev)
+        if 'MOUSEMOVE' in ev.type:
+            got = self.snap(ctx, xy) if on else None
+            self.hover = got and got[0]
+            return {'PASS_THROUGH'}
+        if ev.type == 'LEFTMOUSE' and not ev.alt and press:
+            got = self.snap(ctx, xy) if on else None
+            if got is None:                       # the axis ball, or the empty space around the model
+                return {'PASS_THROUGH'} if on else {'RUNNING_MODAL'}
+            if not self.clicks:
+                self.way = got[1]
+            if got[0] not in self.clicks:
+                self.clicks.append(got[0])
+                if not self.update(ctx):
+                    self.clicks.pop()
+                    self.update(ctx)
+                    self.report({'WARNING'}, tr("No line found all the way around from there, click another place"))
+            return {'RUNNING_MODAL'}
+        if ev.type == 'LEFTMOUSE' or ev.type.startswith(self.NAVIGATE):
+            return {'PASS_THROUGH'}
+        return {'RUNNING_MODAL'}
 
 
 class KLYV_OT_pick(bpy.types.Operator):
@@ -1270,6 +1397,7 @@ class KLYV_PT_cuts(Panel, bpy.types.Panel):
         r.operator("klyv.click", text="Click", icon='RESTRICT_SELECT_OFF')
         r.operator("klyv.around", text="Around", icon='CURVE_NCIRCLE')
         r.operator("klyv.draw", text="Lasso", icon='SELECT_SET').mode = "LASSO"
+        col.operator("klyv.ridge", icon='MOD_EDGESPLIT')
         if not cuts:
             return
         box = col.box().column(align=True)
@@ -1412,7 +1540,7 @@ class KLYV_PT_support(Panel, bpy.types.Panel):
 
 
 CLASSES = (KlyvScene, KlyvObject, KLYV_OT_use_active, KLYV_OT_figure, KLYV_OT_bust, KLYV_OT_click, KLYV_OT_suggest, KLYV_OT_grid, KLYV_OT_add_plane,
-           KLYV_OT_from_selection, KLYV_OT_draw, KLYV_OT_around, KLYV_OT_pick, KLYV_OT_slide, KLYV_OT_remove_cut, KLYV_OT_cut,
+           KLYV_OT_from_selection, KLYV_OT_draw, KLYV_OT_around, KLYV_OT_ridge, KLYV_OT_pick, KLYV_OT_slide, KLYV_OT_remove_cut, KLYV_OT_cut,
            KLYV_OT_restore, KLYV_OT_colors, KLYV_OT_export,
            KLYV_PT_model, KLYV_PT_size, KLYV_PT_cuts, KLYV_PT_cut, KLYV_PT_more, KLYV_PT_joints, KLYV_PT_fit, KLYV_PT_result,
            KLYV_PT_support)
