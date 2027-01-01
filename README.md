@@ -8,7 +8,7 @@ Klyv is free. If it saves you time, a small donation helps keep it going: **[Don
 
 ## Install
 
-1. Download [**klyv.zip**](https://github.com/Virtualsweden/figure-splitter/raw/main/dist/klyv.zip). Do not unzip it.
+1. Download [**klyv.zip**](https://github.com/Virtualsweden/klyv-figure-splitter/raw/main/dist/klyv.zip). Do not unzip it.
 2. In Blender: **Edit → Preferences → Add-ons**, open the arrow menu at the top right and choose **Install from Disk…**
 3. Press **N** in the 3D view and open the **Klyv** tab.
 
