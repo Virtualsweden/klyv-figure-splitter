@@ -20,28 +20,28 @@ Klyv follows the language chosen in Blender, under **Edit → Preferences → In
 
 ## Use
 
-1. **Model** – choose the model and set its printed height. Connector sizes and STL files follow it.
-2. **Cuts** – press **Find natural seams** to cut where the model narrows, or **Split to printer volume** for straight cuts that make every part fit the printer. **Number of parts** sets how many parts the seams may give.
-3. **Connectors** – peg, loose dowel, magnet, ball joint or none.
-4. **Cut and export** – check the parts, then save one STL per part. The original is kept, hidden.
+The panel shows one step at a time.
 
-Other ways to cut: **Click to cut** places a cut around the model where you click, **Lasso** turns whatever you circle into its own part, **Draw around** cuts along a line you draw on the surface, and **More cutting tools** has straight lines, free seams and planes.
+1. **Model** – click your object and press **Use …**. Set its printed height and your printer under **Size and printer**.
+2. **Cuts** – say what it is and press **Suggest cuts**:
+   - **Any model** cuts where the model narrows. **Number of parts** sets how many parts it may give.
+   - **Figure** finds head, arms and legs. Move the cuts with the sliders (0 % = shoulder or hip, 50 % = around the elbow or knee).
+   - **Bust** makes one clean cut at the neck, and one where the pin from the base meets the body.
+3. **Connectors** – peg, loose dowel, magnet, ball joint or none. Sizes are chosen for you; change them under **Adjust**.
+4. **Cut and export** – press **Cut model**, rename the parts if you like, then press **Export STL** and choose a folder. Each part becomes its own file. The original is kept, hidden. **Back to the cuts** undoes it.
 
-**Draw around** lets you turn the view while you draw:
+To cut by hand, **Click** places a cut around the model where you click, **Around** cuts along a line you draw on the surface, and **Lasso** turns whatever you circle into its own part. **More cutting tools** has straight lines, free seams, planes and splitting to the printer volume.
+
+**Around** lets you turn the view while you draw:
 
 1. Drag or click on the model.
 2. Turn the view with the middle mouse button, Alt and drag (if **Emulate 3 Button Mouse** is on), or the axis ball in the corner. Then carry on; gaps are filled in along the surface.
 3. End at the white starting point, or press Enter. Backspace undoes the last stroke.
 
-**Figures and busts** has two finders:
-
-- **Find neck and pin**, for busts: one clean cut at the neck, and one where the pin from the base meets the body.
-- **Find head, arms and legs**, for standing figures. Adjust with the Arms and Legs sliders (0 % = shoulder or hip, 50 % = around the elbow or knee).
-
 ## Good to know
 
 - A closed ring needs two cuts before anything comes loose.
-- **Figures and busts** needs the model upright, with Z up. If the legs are joined, for example by a long coat or a base, the leg cuts can end up too low or be missing. Use **Click to cut** there.
+- **Figure** and **Bust** need the model upright, with Z up. If the legs are joined, for example by a long coat or a base, the leg cuts can end up too low or be missing. Use **Click** there.
 - Heavy models take time: about 25 seconds for 256,000 faces. Simplify models with millions of faces first.
 
 ## Develop

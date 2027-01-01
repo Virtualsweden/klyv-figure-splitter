@@ -134,7 +134,6 @@ SV = {
     'Select': 'Välj',
     'Select the object in the 3D view': 'Markera objektet i 3D-vyn',
     'Move along the model': 'Flytta längs modellen',
-    'Move along the model:': 'Flytta längs modellen:',
     'Move the cut one step along the part it sits on. The disc is centred, turned and resized':
         'Flytta snittet ett steg längs den del det sitter på. Skivan centreras, vrids och får rätt storlek',
     'The cut cannot follow the model any further that way. Try a smaller step':
@@ -151,15 +150,12 @@ SV = {
     'Switch between one colour per part and material colours in the 3D view':
         'Växla mellan en färg per del och materialfärger i 3D-vyn',
     'Export STL': 'Exportera STL',
-    'Save every part as its own STL file in millimetres. Files with the same name are overwritten':
-        'Spara varje del som en egen STL-fil i millimeter. Filer med samma namn skrivs över',
+    'Choose a folder and save every part there as its own STL file in millimetres. Files with the same name are overwritten':
+        'Välj en mapp och spara varje del där som en egen STL-fil i millimeter. Filer med samma namn skrivs över',
     'Choose a folder, or save the Blender file first': 'Välj en mapp, eller spara Blender-filen först',
     '1. Model': '1. Modell',
-    'Too small. Choose Set printed height': 'För liten. Välj Ange färdig höjd',
-    'Fits the printer': 'Ryms i skrivaren',
     'Too big for the printer': 'För stor för skrivaren',
     '2. Cuts': '2. Snitt',
-    'How far out on the limb:': 'Hur långt ut på kroppsdelen:',
     'Remove all': 'Ta bort alla',
     'Outward': 'Utåt',
     'Inward': 'Inåt',
@@ -167,7 +163,6 @@ SV = {
     'Line': 'Linje',
     'Draw around': 'Rita runt',
     'Draw at least three points around the model': 'Rita minst tre punkter runt modellen',
-    'Figures and busts': 'Figurer och byster',
     'Neck': 'Hals',
     'Pin': 'Stift',
     'Base': 'Sockel',
@@ -180,7 +175,6 @@ SV = {
     'Help keep Klyv free': 'Håll Klyv gratis',
     '4. Cut and export': '4. Klyv och exportera',
     'Cut again': 'Klyv igen',
-    'leaks': 'otät',
     'body': 'kropp',
     'The object has no faces': 'Objektet har inga ytor',
     'The model had holes that were repaired': 'Modellen hade hål som lagades',
@@ -199,9 +193,9 @@ SV = {
         'Rita ett snitt på ytan, hela vägen runt. Dra eller klicka, vrid vyn med mittknappen och fortsätt. Sluta vid startpunkten eller tryck Enter',
     'Drag or click on the surface. Turn with the middle button and carry on. Starting point or Enter: done. Backspace: undo. Esc cancels':
         'Dra eller klicka på ytan. Vrid med mittknappen och fortsätt. Startpunkten eller Enter: klar. Backsteg: ångra. Esc avbryter',
-    'Could not find {}. Use Click to cut there': 'Hittade inte {}. Använd Klicka ut snitt där',
-    'The model was under 1 cm. Printed height was set to {:.0f} mm, change it under Model':
-        'Modellen var under 1 cm stor. Färdig höjd sattes till {:.0f} mm, ändra under Modell',
+    'Could not find {}. Press Click and cut there by hand': 'Hittade inte {}. Tryck Klicka och klyv där för hand',
+    'The model was under 1 cm. Printed height was set to {:.0f} mm, change it under Size and printer':
+        'Modellen var under 1 cm stor. Färdig höjd sattes till {:.0f} mm, ändra under Storlek och skrivare',
     '{} cuts suggested': '{} snitt föreslagna',
     '{} cuts added': '{} snitt tillagda',
     'part {:02d}': 'del {:02d}',
@@ -218,6 +212,25 @@ SV = {
     'Part {:02d}: a connector could not be added': 'Del {:02d}: en koppling kunde inte läggas in',
     'Part {:02d}: check the connector': 'Del {:02d}: kontrollera kopplingen',
     'Cut model': 'Klyv modellen',
+    'Use {}': 'Använd {}',
+    'Click the object you want to split': 'Klicka på objektet du vill dela',
+    'Very small. Set the printed height under Size and printer': 'Mycket liten. Ange färdig höjd under Storlek och skrivare',
+    'Too big for the printer in one piece': 'För stor för skrivaren i ett stycke',
+    'Size and printer': 'Storlek och skrivare',
+    'Suggest cuts': 'Föreslå snitt',
+    'Or cut by hand:': 'Eller klyv för hand:',
+    'Click': 'Klicka',
+    'Around': 'Runt',
+    'Chosen cut': 'Valt snitt',
+    'Adjust': 'Justera',
+    'Leaks, check it before printing': 'Otät, kontrollera före utskrift',
+    'What to split': 'Vad ska delas',
+    'Any model': 'Valfri',
+    'Figure': 'Figur',
+    'Bust': 'Byst',
+    'Any kind of model. Cuts where it narrows': 'Alla sorters modeller. Snitt där den smalnar av',
+    'A standing figure. Cuts off head, arms and legs': 'En stående figur. Delar av huvud, armar och ben',
+    'A bust. Cuts at the neck and where the pin from the base meets the body': 'En byst. Snitt vid halsen och där stiftet från sockeln möter kroppen',
 }
 LANGUAGES = {"sv": SV}
 

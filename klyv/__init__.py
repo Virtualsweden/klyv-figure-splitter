@@ -4,7 +4,7 @@
 bl_info = {
     "name": "Klyv",
     "author": "Jonas",
-    "version": (1, 6, 0),
+    "version": (1, 7, 0),
     "blender": (5, 3, 0),
     "location": "3D View > Sidebar (N) > Klyv",
     "description": "Split 3D models into printable parts with fitted connectors",
@@ -92,6 +92,10 @@ class KlyvScene(bpy.types.PropertyGroup):
     bed: bpy.props.FloatVectorProperty(name="Volume (mm)", size=3, default=(256, 256, 256), min=10, precision=0)
     margin: FloatProperty(name="Margin (mm)", default=5, min=0, max=50, precision=1,
                           description="Kept free around every part when splitting to the printer volume")
+    what: EnumProperty(name="What to split", default="ANY", items=[
+        ("ANY", "Any model", "Any kind of model. Cuts where it narrows"),
+        ("FIGURE", "Figure", "A standing figure. Cuts off head, arms and legs"),
+        ("BUST", "Bust", "A bust. Cuts at the neck and where the pin from the base meets the body")])
     use_head: BoolProperty(name="Head", default=True, update=set_figure)
     use_arms: BoolProperty(name="Arms", default=True, update=set_figure)
     use_legs: BoolProperty(name="Legs", default=True, update=set_figure)
@@ -176,7 +180,7 @@ def fix_scale(ctx):
     """Models without a real size are often one unit tall; that cannot be meant as 1 mm."""
     if too_small(ctx):
         ctx.scene.klyv.unit = "HEIGHT"
-        return [tr("The model was under 1 cm. Printed height was set to {:.0f} mm, change it under Model").format(ctx.scene.klyv.height)]
+        return [tr("The model was under 1 cm. Printed height was set to {:.0f} mm, change it under Size and printer").format(ctx.scene.klyv.height)]
     return []
 
 
@@ -368,7 +372,7 @@ class KLYV_OT_figure(Base, bpy.types.Operator):
             if o.get("klyv_auto") and untouched(o):
                 bpy.data.objects.remove(o)
         if missing:
-            note.append(tr("Could not find {}. Use Click to cut there").format(", ".join(missing)))
+            note.append(tr("Could not find {}. Press Click and cut there by hand").format(", ".join(missing)))
         p.report = "\n".join(note)
         self.report({'WARNING' if missing else 'INFO'}, note[-1] if note else tr("The cuts are in place"))
         return {'FINISHED'}
@@ -398,7 +402,7 @@ class KLYV_OT_bust(Base, bpy.types.Operator):
         bpy.data.meshes.remove(me)
         missing = [tr(name).lower() for k, (name, _part, _way) in BUST.items() if k not in found]
         if missing:
-            note.append(tr("Could not find {}. Use Click to cut there").format(", ".join(missing)))
+            note.append(tr("Could not find {}. Press Click and cut there by hand").format(", ".join(missing)))
         p.report = "\n".join(note)
         if found:
             remove_placed(ctx)
@@ -1112,15 +1116,26 @@ def write_stl(path, me, scale):
 class KLYV_OT_export(Base, bpy.types.Operator):
     bl_idname = "klyv.export"
     bl_label = "Export STL"
-    bl_description = "Save every part as its own STL file in millimetres. Files with the same name are overwritten"
+    bl_description = "Choose a folder and save every part there as its own STL file in millimetres. Files with the same name are overwritten"
     bl_options = {'REGISTER'}
+    directory: StringProperty(subtype='DIR_PATH', options={'HIDDEN', 'SKIP_SAVE'})
+    filter_folder: BoolProperty(default=True, options={'HIDDEN', 'SKIP_SAVE'})
 
     @classmethod
     def poll(cls, ctx):
         return super().poll(ctx) and bool(part_objects(ctx.scene.klyv.source))
 
+    def invoke(self, ctx, _event):
+        folder = ctx.scene.klyv.folder
+        if bpy.data.is_saved or not folder.startswith("//"):
+            self.directory = os.path.join(bpy.path.abspath(folder), "")
+        ctx.window_manager.fileselect_add(self)
+        return {'RUNNING_MODAL'}
+
     def execute(self, ctx):
         p = ctx.scene.klyv
+        if self.directory:
+            p.folder = self.directory
         if p.folder.startswith("//") and not bpy.data.is_saved:
             self.report({'ERROR'}, tr("Choose a folder, or save the Blender file first"))
             return {'CANCELLED'}
@@ -1138,6 +1153,29 @@ class KLYV_OT_export(Base, bpy.types.Operator):
 
 
 # ---------------------------------------------------------------------- panels
+# The panels follow the work: only what makes sense right now is shown.
+
+def model(ctx):
+    """The chosen model, if it is still in the scene."""
+    s = ctx.scene.klyv.source
+    return s if s is not None and s.name in ctx.scene.objects else None
+
+
+def fits_printer(ctx, size):
+    return all(a <= b + .01 for a, b in zip(sorted(size), sorted(ctx.scene.klyv.bed)))
+
+
+def write(layout, text, icon='NONE'):
+    """A text broken into lines that fit the sidebar. It is already translated."""
+    col = layout.column(align=True)
+    col.scale_y = .8
+    line = ""
+    for w in text.split() + [None]:
+        if line and (w is None or len(line) + len(w) > 28):
+            col.label(text=line, translate=False, icon=icon)
+            line, icon = "", 'NONE' if icon == 'NONE' else 'BLANK1'
+        line += (w or "") + " "
+
 
 class Panel:
     bl_space_type, bl_region_type, bl_category = 'VIEW_3D', 'UI', "Klyv"
@@ -1147,45 +1185,91 @@ class KLYV_PT_model(Panel, bpy.types.Panel):
     bl_label = "1. Model"
 
     def draw(self, ctx):
-        p, col = ctx.scene.klyv, self.layout.column()
+        p, col, src = ctx.scene.klyv, self.layout.column(), model(ctx)
+        if src is None:
+            if KLYV_OT_use_active.poll(ctx):
+                r = col.row()
+                r.scale_y = 1.6
+                r.operator("klyv.use_active", text=tr("Use {}").format(ctx.active_object.name), translate=False,
+                           icon='EYEDROPPER')
+            else:
+                write(col, tr("Click the object you want to split"), 'INFO')
+            return
         col.prop(p, "source", text="")
-        col.operator("klyv.use_active", icon='EYEDROPPER')
+        a = ctx.active_object
+        if a not in (None, src) and KLYV_OT_use_active.poll(ctx):
+            col.operator("klyv.use_active", text=tr("Use {}").format(a.name), translate=False, icon='EYEDROPPER')
+        lo, hi = world_bounds(src)
+        d = (hi - lo) * scale_mm(ctx)
+        if too_small(ctx):
+            write(col, tr("Very small. Set the printed height under Size and printer"), 'ERROR')
+            return
+        ok = all(a <= b + .01 for a, b in zip(d, p.bed))
+        col.label(text=" × ".join(f"{x:.0f}" for x in d) + " mm", translate=False, icon='CHECKMARK' if ok else 'ERROR')
+        if not ok:
+            write(col, tr("Too big for the printer in one piece"))
+
+
+class KLYV_PT_size(Panel, bpy.types.Panel):
+    bl_label = "Size and printer"
+    bl_parent_id = "KLYV_PT_model"
+    bl_options = {'DEFAULT_CLOSED'}
+
+    @classmethod
+    def poll(cls, ctx):
+        return model(ctx) is not None
+
+    def draw(self, ctx):
+        p, col = ctx.scene.klyv, self.layout.column()
         col.prop(p, "unit", text="")
         if p.unit == "HEIGHT":
             col.prop(p, "height")
         col.prop(p, "preset", text="")
         if p.preset == "CUSTOM":
             col.row(align=True).prop(p, "bed", text="")
-        if p.source:
-            lo, hi = world_bounds(p.source)
-            d = (hi - lo) * scale_mm(ctx)
-            fits = all(a <= b + .01 for a, b in zip(d, p.bed))
-            col.label(text=" × ".join(f"{x:.0f}" for x in d) + " mm")
-            if too_small(ctx):
-                col.label(text="Too small. Choose Set printed height", icon='ERROR')
-                return
-            col.label(text="Fits the printer" if fits else "Too big for the printer",
-                      icon='CHECKMARK' if fits else 'ERROR')
+        col.prop(p, "margin")
 
 
 class KLYV_PT_cuts(Panel, bpy.types.Panel):
     bl_label = "2. Cuts"
+    SUGGEST = {"ANY": "klyv.suggest", "FIGURE": "klyv.figure", "BUST": "klyv.bust"}
+
+    @classmethod
+    def poll(cls, ctx):
+        return model(ctx) is not None or ctx.mode == 'EDIT_MESH'
 
     def draw(self, ctx):
-        p, col = ctx.scene.klyv, self.layout.column()
+        p, col, src = ctx.scene.klyv, self.layout.column(), model(ctx)
         if ctx.mode == 'EDIT_MESH':
             col.operator("klyv.from_selection", icon='EDGESEL')
             return
+        if part_objects(src):
+            col.operator("klyv.restore", icon='LOOP_BACK')
+            return
+        col.row(align=True).prop(p, "what", expand=True)
         r = col.row()
-        r.scale_y = 1.4
-        r.operator("klyv.suggest", icon='VIEWZOOM')
-        col.prop(p, "parts")
-        col.operator("klyv.grid", icon='MESH_GRID')
-        c = col.column(align=True)
-        c.operator("klyv.click", icon='RESTRICT_SELECT_OFF')
-        c.operator("klyv.draw", text="Lasso", icon='SELECT_SET').mode = "LASSO"
-        c.operator("klyv.around", icon='CURVE_NCIRCLE')
-        cuts = cut_objects(ctx, p.source) if p.source else []
+        r.scale_y = 1.6
+        r.operator(self.SUGGEST[p.what], text="Suggest cuts", icon='SHADERFX')
+        cuts = cut_objects(ctx, src)
+        if p.what == "ANY":
+            col.prop(p, "parts")
+            lo, hi = world_bounds(src)
+            if any(a > b + .01 for a, b in zip((hi - lo) * scale_mm(ctx), p.bed)):
+                col.operator("klyv.grid", icon='MESH_GRID')
+        elif p.what == "FIGURE":
+            c = col.column(align=True)
+            r = c.row(align=True)
+            for a in ("use_head", "use_arms", "use_legs"):
+                r.prop(p, a, toggle=True)
+            if any(o.get("klyv_role") for o in cuts):
+                for use, pos in (("use_arms", "arm_pos"), ("use_legs", "leg_pos")):
+                    if getattr(p, use):
+                        c.prop(p, pos, slider=True)
+        col.label(text="Or cut by hand:")
+        r = col.row(align=True)
+        r.operator("klyv.click", text="Click", icon='RESTRICT_SELECT_OFF')
+        r.operator("klyv.around", text="Around", icon='CURVE_NCIRCLE')
+        r.operator("klyv.draw", text="Lasso", icon='SELECT_SET').mode = "LASSO"
         if not cuts:
             return
         box = col.box().column(align=True)
@@ -1196,25 +1280,35 @@ class KLYV_PT_cuts(Panel, bpy.types.Panel):
                        icon={"PLANE": 'MESH_CIRCLE', "RIBBON": 'IPO_EASE_IN_OUT',
                              "LASSO": 'SELECT_SET', "LOOP": 'CURVE_NCIRCLE'}[o.klyv.cut]).name = o.name
             r.operator("klyv.remove_cut", text="", icon='X').name = o.name
-        box.operator("klyv.remove_cut", text="Remove all", icon='TRASH').name = ""
+        if len(cuts) > 1:
+            box.operator("klyv.remove_cut", text="Remove all", icon='TRASH').name = ""
+
+
+class KLYV_PT_cut(Panel, bpy.types.Panel):
+    bl_label = "Chosen cut"
+    bl_parent_id = "KLYV_PT_cuts"
+
+    @classmethod
+    def poll(cls, ctx):
         a = ctx.active_object
-        if a in cuts:
-            b = col.box().column()
-            b.label(text=a.name, translate=False)
-            if a.klyv.cut == "PLANE":
-                b.prop(a.klyv, "local")
-                if a.klyv.local:
-                    b.label(text="Move along the model:")
-                    r = b.row(align=True)
-                    r.operator("klyv.slide", text="Outward", icon='REMOVE').inward = False
-                    r.operator("klyv.slide", text="Inward", icon='ADD').inward = True
-                    b.prop(p, "step")
-            if a.klyv.cut == "LASSO":
-                b.prop(a.klyv, "lasso", text="")
-                if a.klyv.lasso == "DEPTH":
-                    b.prop(a.klyv, "depth")
-            b.prop(a.klyv, "connector", text="")
-            b.prop(a.klyv, "flip")
+        return ctx.mode == 'OBJECT' and a is not None and a.klyv.cut != "NO" and a.klyv.source == model(ctx) \
+            and a.visible_get()
+
+    def draw(self, ctx):
+        p, col, a = ctx.scene.klyv, self.layout.column(), ctx.active_object
+        if a.klyv.cut == "PLANE" and a.klyv.local:
+            r = col.row(align=True)
+            r.operator("klyv.slide", text="Outward", icon='REMOVE').inward = False
+            r.operator("klyv.slide", text="Inward", icon='ADD').inward = True
+            col.prop(p, "step")
+        if a.klyv.cut == "LASSO":
+            col.prop(a.klyv, "lasso", text="")
+            if a.klyv.lasso == "DEPTH":
+                col.prop(a.klyv, "depth")
+        if a.klyv.cut == "PLANE":
+            col.prop(a.klyv, "local")
+        col.prop(a.klyv, "connector")
+        col.prop(a.klyv, "flip")
 
 
 class KLYV_PT_more(Panel, bpy.types.Panel):
@@ -1224,7 +1318,7 @@ class KLYV_PT_more(Panel, bpy.types.Panel):
 
     @classmethod
     def poll(cls, ctx):
-        return ctx.mode == 'OBJECT'
+        return ctx.mode == 'OBJECT' and model(ctx) is not None and not part_objects(model(ctx))
 
     def draw(self, ctx):
         col = self.layout.column()
@@ -1234,45 +1328,38 @@ class KLYV_PT_more(Panel, bpy.types.Panel):
         r = col.row(align=True)
         for i, a in enumerate("XYZ"):
             r.operator("klyv.add_plane", text=tr("Plane {}").format(a), translate=False).axis = str(i)
+        col.operator("klyv.grid", icon='MESH_GRID')
 
 
-class KLYV_PT_figure(Panel, bpy.types.Panel):
-    bl_label = "Figures and busts"
-    bl_parent_id = "KLYV_PT_cuts"
+class Later(Panel):
+    """Steps that wait until there is something to cut."""
+
+    @classmethod
+    def poll(cls, ctx):
+        src = model(ctx)
+        return ctx.mode == 'OBJECT' and src is not None and bool(cut_objects(ctx, src) or part_objects(src))
+
+
+class KLYV_PT_joints(Later, bpy.types.Panel):
+    bl_label = "3. Connectors"
+
+    def draw(self, ctx):
+        self.layout.prop(ctx.scene.klyv, "kind", text="")
+
+
+class KLYV_PT_fit(Later, bpy.types.Panel):
+    bl_label = "Adjust"
+    bl_parent_id = "KLYV_PT_joints"
     bl_options = {'DEFAULT_CLOSED'}
 
     @classmethod
     def poll(cls, ctx):
-        return ctx.mode == 'OBJECT'
+        return super().poll(ctx) and ctx.scene.klyv.kind != "NONE"
 
     def draw(self, ctx):
         p, col = ctx.scene.klyv, self.layout.column()
-        col.operator("klyv.bust", icon='USER')
-        col.separator()
-        r = col.row(align=True)
-        for a in ("use_head", "use_arms", "use_legs"):
-            r.prop(p, a, toggle=True)
-        col.operator("klyv.figure", icon='ARMATURE_DATA')
-        col.label(text="How far out on the limb:")
-        c = col.column(align=True)
-        r = c.row(align=True)
-        r.active = p.use_arms
-        r.prop(p, "arm_pos", slider=True)
-        r = c.row(align=True)
-        r.active = p.use_legs
-        r.prop(p, "leg_pos", slider=True)
-
-
-class KLYV_PT_joints(Panel, bpy.types.Panel):
-    bl_label = "3. Connectors"
-
-    def draw(self, ctx):
-        p, col = ctx.scene.klyv, self.layout.column()
-        col.prop(p, "kind", text="")
         if p.kind in {"PEG", "DOWEL"}:
             col.row().prop(p, "shape", expand=True)
-        if p.kind == "NONE":
-            return
         if p.kind == "MAGNET":
             col.prop(p, "magnet_d")
             col.prop(p, "magnet_h")
@@ -1286,41 +1373,35 @@ class KLYV_PT_joints(Panel, bpy.types.Panel):
         col.prop(p, "count")
 
 
-class KLYV_PT_result(Panel, bpy.types.Panel):
+class KLYV_PT_result(Later, bpy.types.Panel):
     bl_label = "4. Cut and export"
 
     def draw(self, ctx):
         p, col = ctx.scene.klyv, self.layout.column()
-        parts = part_objects(p.source) if p.source else []
+        parts = part_objects(p.source)
         r = col.row()
-        r.scale_y = 1.6
+        r.scale_y = 1 if parts else 1.6
         r.operator("klyv.cut", text=tr("Cut again") if parts else tr("Cut model"), translate=False, icon='MOD_EDGESPLIT')
         for n in filter(None, p.report.split("\n")):
-            b = col.box().column(align=True)
-            b.scale_y = .8
-            line = ""
-            for w in n.split() + [None]:
-                if w is None or len(line) + len(w) > 26:
-                    b.label(text=line, translate=False,
-                            icon='ERROR' if n.startswith(line.strip()) else 'BLANK1')
-                    line = ""
-                line += (w or "") + " "
+            write(col.box(), n, 'INFO')
         if not parts:
             return
-        col.operator("klyv.restore", icon='LOOP_BACK')
         col.prop(p, "explode", slider=True)
-        col.operator("klyv.colors", icon='COLOR')
-        box, bed = col.box().column(align=True), sorted(p.bed)
+        box = col.box().column(align=True)
         for o in parts:
-            d = [x * scale_mm(ctx) for x in o.dimensions]
-            fits = all(a <= b + .01 for a, b in zip(sorted(d), bed))
-            ok = fits and o.get("klyv_ok")
+            fits = fits_printer(ctx, [x * scale_mm(ctx) for x in o.dimensions])
+            whole = o.get("klyv_ok")
             r = box.row(align=True)
-            r.operator("klyv.pick", text=o.name.replace(p.source.name + " ", ""), translate=False,
-                       icon='CHECKMARK' if ok else 'ERROR').name = o.name
-            r.label(text="×".join(f"{x:.0f}" for x in d) if o.get("klyv_ok") else tr("leaks"), translate=False)
-        col.prop(p, "folder", text="")
-        col.operator("klyv.export", icon='EXPORT')
+            r.operator("klyv.pick", text="", icon='CHECKMARK' if fits and whole else 'ERROR',
+                       depress=o.select_get()).name = o.name
+            r.prop(o, "name", text="")
+            if not whole or not fits:
+                write(box, tr("Leaks, check it before printing") if not whole else tr("Too big for the printer"), 'BLANK1')
+        col.operator("klyv.colors", icon='COLOR')
+        col.separator()
+        r = col.row()
+        r.scale_y = 1.6
+        r.operator("klyv.export", icon='EXPORT')
 
 
 class KLYV_PT_support(Panel, bpy.types.Panel):
@@ -1333,7 +1414,7 @@ class KLYV_PT_support(Panel, bpy.types.Panel):
 CLASSES = (KlyvScene, KlyvObject, KLYV_OT_use_active, KLYV_OT_figure, KLYV_OT_bust, KLYV_OT_click, KLYV_OT_suggest, KLYV_OT_grid, KLYV_OT_add_plane,
            KLYV_OT_from_selection, KLYV_OT_draw, KLYV_OT_around, KLYV_OT_pick, KLYV_OT_slide, KLYV_OT_remove_cut, KLYV_OT_cut,
            KLYV_OT_restore, KLYV_OT_colors, KLYV_OT_export,
-           KLYV_PT_model, KLYV_PT_cuts, KLYV_PT_more, KLYV_PT_figure, KLYV_PT_joints, KLYV_PT_result,
+           KLYV_PT_model, KLYV_PT_size, KLYV_PT_cuts, KLYV_PT_cut, KLYV_PT_more, KLYV_PT_joints, KLYV_PT_fit, KLYV_PT_result,
            KLYV_PT_support)
 
 

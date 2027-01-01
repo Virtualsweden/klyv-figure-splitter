@@ -16,7 +16,7 @@ for l, names in (('sv_SE', ['Hals', 'Stift', 'plain huvud', 'plain kropp', 'plai
     P = [(p.translation_context, x) for c in (klyv.KlyvScene, klyv.KlyvObject) for p in c.bl_rna.properties if p.identifier in c.__annotations__
          for x in [p.name] + ([i.name for i in p.enum_items] if p.type == 'ENUM' else []) if x]
     D = [('*', p.description) for c in (klyv.KlyvScene, klyv.KlyvObject) for p in c.bl_rna.properties if p.description in SV] + [('*', c.bl_description) for c in klyv.CLASSES if getattr(c, 'bl_description', '')]
-    B = [('Operator', x) for x in ('Remove all', 'Outward', 'Inward', 'Straight line', 'Free seam', 'Help keep Klyv free')]
+    B = [('Operator', x) for x in ('Suggest cuts', 'Click', 'Around', 'Remove all', 'Outward', 'Inward', 'Straight line', 'Free seam', 'Help keep Klyv free')]
     for ctx, x in R + P + D + B:
         want = SV.get(x, x) if l == 'sv_SE' else x; g = (T.pgettext_tip if (ctx, x) in D else T.pgettext_iface)(x, ctx)
         if l != 'de_DE' and g != want: check(f'{l} {ctx}', False, repr(x), '->', repr(g), 'not', repr(want))
