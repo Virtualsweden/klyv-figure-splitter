@@ -8,13 +8,15 @@ Klyv is free. If it saves you time, a small donation helps keep it going: **[Don
 
 ## Install
 
-1. Download [**klyv-english.zip**](https://github.com/Virtualsweden/figure-splitter/raw/main/dist/klyv-english.zip) or [**klyv-swedish.zip**](https://github.com/Virtualsweden/figure-splitter/raw/main/dist/klyv-swedish.zip). Do not unzip it.
+1. Download [**klyv.zip**](https://github.com/Virtualsweden/figure-splitter/raw/main/dist/klyv.zip). Do not unzip it.
 2. In Blender: **Edit → Preferences → Add-ons**, open the arrow menu at the top right and choose **Install from Disk…**
 3. Press **N** in the 3D view and open the **Klyv** tab.
 
-If Blender says **File is not a zip file**, a web page was saved instead of the add-on. Delete the file and download it again with the links above. Do not use GitHub's **Code → Download ZIP**, which installs the Swedish edition.
+If Blender says **File is not a zip file**, a web page was saved instead of the add-on. Delete the file and download it again with the link above. Restart Blender after updating.
 
-The two editions differ only in language and replace each other. Restart Blender after updating.
+## Language
+
+Klyv follows the language chosen in Blender, under **Edit → Preferences → Interface → Language**. It speaks English and Swedish; every other language gets English. Cuts and parts keep the names they got when they were made.
 
 ## Use
 
@@ -46,13 +48,14 @@ Other ways to cut: **Click to cut** places a cut around the model where you clic
 
 | Path | Contents |
 | --- | --- |
-| `klyv/` | Source, with Swedish texts |
+| `klyv/` | Source, with English texts |
+| `klyv/lang.py` | Translations |
 | `klyv/figure.py` | Finds head, arms and legs |
 | `klyv/bust.py` | Finds the neck and the pin of a bust |
 | `klyv/loop.py` | Cuts along a line drawn around the model |
 | `klyv/core.py` | Cutting, capping and connectors |
 | `klyv/auto.py` | Natural seams, and moving a cut along the model |
-| `build.py` | Builds both editions into `dist/` and holds the English texts |
+| `build.py` | Builds `dist/klyv.zip` and checks that every text is translated |
 | `tests/` | Scripts that run without a window |
 
 ```sh

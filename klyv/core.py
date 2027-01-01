@@ -12,6 +12,8 @@ from mathutils.geometry import delaunay_2d_cdt
 
 MAIN = "klyv_main"
 
+from .lang import t as tr
+
 
 class KlyvError(Exception):
     pass
@@ -192,7 +194,7 @@ def load(obj, depsgraph):
         bmesh.ops.reverse_faces(bm, faces=bm.faces[:])
     if not bm.faces:
         bm.free()
-        raise KlyvError("Objektet har inga ytor")
+        raise KlyvError(tr("The object has no faces"))
     notes = []
     size = bm_size(bm)
     loose = [v for v in bm.verts if not v.link_faces]
@@ -206,12 +208,12 @@ def load(obj, depsgraph):
         holes = [e for e in bm.edges if e.is_boundary]
         if holes:
             bmesh.ops.holes_fill(bm, edges=holes, sides=0)
-            notes.append("Modellen hade hål som lagades")
+            notes.append(tr("The model had holes that were repaired"))
         if any(not e.is_manifold for e in bm.edges):
-            notes.append("Modellen är inte helt tät, kontrollera delarna")
+            notes.append(tr("The model is not fully watertight, check the parts"))
     if any(len(e.link_faces) == 2 and not e.is_contiguous for e in bm.edges):
         bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
-        notes.append("Normalerna rättades")
+        notes.append(tr("The normals were corrected"))
     return bm, notes
 
 
@@ -359,7 +361,7 @@ def plane_cut(bm, co, no, local, size):
             loops.append(chain)
         else:
             broken += 1
-    notes = ["Ett snitt passerade ett otätt område"] if broken else []
+    notes = [tr("A cut passed through a leaking area")] if broken else []
 
     if local is not None:
         def within(chain):
@@ -427,7 +429,7 @@ def plane_cut(bm, co, no, local, size):
                 k += n
             ar = [_tri2(flat, q, chains) for q in tris]
             if -sum(x for x in ar if x < 0) > .02 * sum(abs(x) for x in ar):
-                notes.append("En snittyta var ojämn och fick en förenklad yta")
+                notes.append(tr("One cut face was uneven and was simplified"))
         for a, b, c3 in tris:
             for vs in ((plus[a], plus[b], plus[c3]), (minus[c3], minus[b], minus[a])):
                 try:
@@ -682,7 +684,7 @@ def ribbon_solid(near, far, size):
         segs = [(b, a) for a, b in segs]
     tris = triangulate(flat, segs)
     if tris is None:
-        raise KlyvError("Den ritade sömmen korsar sig själv, rita om den")
+        raise KlyvError(tr("The drawn seam crosses itself, draw it again"))
     bm = bmesh.new()
     vn = [bm.verts.new(p) for p in rn]
     vf = [bm.verts.new(p) for p in rf]
@@ -760,7 +762,7 @@ def lasso_solid(near, far, depth=None):
         segs = [(b, a) for a, b in segs]
     tris = triangulate(flat, segs)
     if tris is None:
-        raise KlyvError("Lassot korsar sig själv, rita om det")
+        raise KlyvError(tr("The lasso crosses itself, draw it again"))
     walls = []
     for a, b in segs:          # counter clockwise seen along the axis
         walls += [(a, a + n, b + n), (a, b + n, b)]
@@ -1165,14 +1167,14 @@ def run(obj, cuts, st, depsgraph):
                 hit = True
                 got = separate(b, size, (cut["co"], cut["no"]))
                 if len(got) == 1:
-                    notes.append(f"{cut['name']}: snittet räckte inte för att lossa en del (ringform?)")
+                    notes.append(cut["name"] + tr(": the cut did not free a part (ring shape?)"))
                 nxt += got
                 tris.append(t)
             else:
                 if cut["kind"] == "LOOP":
                     got, ok = loop_cut(b, cut["verts"], cut["tris"], cut["n"], size)
                     if got and len(got) == 1:
-                        notes.append(f"{cut['name']}: snittet räckte inte för att lossa en del (ringform?)")
+                        notes.append(cut["name"] + tr(": the cut did not free a part (ring shape?)"))
                 else:
                     got, ok = solid_cut(b, solid, size)
                 if got is None:
@@ -1180,14 +1182,14 @@ def run(obj, cuts, st, depsgraph):
                     continue
                 hit = True
                 if not ok:
-                    notes.append(f"{cut['name']}: kontrollera snittytan")
+                    notes.append(cut["name"] + tr(": check the cut face"))
                 nxt += got
         pieces = nxt
         if solid:
             bpy.data.meshes.remove(solid)
         if not hit:
-            notes.append(f"{cut['name']}: träffade inte modellen" +
-                         (". Skivan måste omsluta hela tvärsnittet" if cut["kind"] == "PLANE" else ""))
+            notes.append(cut["name"] + tr(": missed the model") +
+                         (tr(". The disc must enclose the whole cross section") if cut["kind"] == "PLANE" else ""))
             continue
         if cut["kind"] == "LASSO":
             plug = cut["mode"] == "DEPTH"      # a plug is joined at its flat bottom only
@@ -1225,9 +1227,9 @@ def run(obj, cuts, st, depsgraph):
         todo, skipped, blocked = plan_connectors(parts, joints, orig, st, size, full)
     bpy.data.meshes.remove(first)
     if blocked:
-        notes.append("En lassodel skjuts rakt in och fick ingen koppling, limma den")
+        notes.append(tr("A lassoed part slides straight in and got no connector, glue it"))
     if skipped:
-        notes.append(f"{skipped} skarv(ar) var för små för en koppling")
+        notes.append(tr("{} joint(s) were too small for a connector").format(skipped))
     add, sub, pins = {}, {}, []
     for c in todo:
         plus, mm, ff, pin = connector_solids(c, st)
@@ -1237,7 +1239,7 @@ def run(obj, cuts, st, depsgraph):
             sub.setdefault(c["male"], []).append(mm)
         sub.setdefault(c["female"], []).append(ff)
         if pin:
-            pins.append(bm_to_mesh(pin, "Tapp"))
+            pins.append(bm_to_mesh(pin, "Peg"))
             pin.free()
     for table, op in ((add, "UNION"), (sub, "DIFFERENCE")):
         for i, bms in table.items():
@@ -1254,10 +1256,10 @@ def run(obj, cuts, st, depsgraph):
                 for tool in single:
                     r, ok = boolean(parts[i]["me"], tool, op, True)
                     if r is None:
-                        notes.append(f"Del {i+1:02d}: en koppling kunde inte läggas in")
+                        notes.append(tr("Part {:02d}: a connector could not be added").format(i + 1))
                         continue
                     if not ok:
-                        notes.append(f"Del {i+1:02d}: kontrollera kopplingen")
+                        notes.append(tr("Part {:02d}: check the connector").format(i + 1))
                     bpy.data.meshes.remove(parts[i]["me"])
                     parts[i]["me"] = r
             for tool in single:

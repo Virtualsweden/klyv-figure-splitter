@@ -5,9 +5,10 @@ import numpy as np
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
+from .lang import t as tr
 from .core import KlyvError, _area2, _contains, basis, mesh_arrays, triangulate
 
-CROSSED = "Linjen korsar sig själv, rita om den"
+CROSSED = "The line crosses itself, draw it again"
 
 
 def surface(obj, depsgraph):
@@ -90,7 +91,7 @@ def skin(loop):
     ln = np.linalg.norm(normal)
     length = np.linalg.norm(p - np.roll(p, 1, 0), axis=1).sum()
     if ln < length ** 2 * 1e-3:
-        raise KlyvError(CROSSED)
+        raise KlyvError(tr(CROSSED))
     u, w, z = (np.array(x) for x in basis(Vector(normal / ln)))
     flat = np.stack([(p - c) @ u, (p - c) @ w], 1)
     segs = [(i, (i + 1) % n) for i in range(n)]
@@ -110,7 +111,7 @@ def skin(loop):
     xy = np.vstack([flat] + ([np.array(inner)] if inner else []))
     tris = triangulate(xy, segs)
     if tris is None:
-        raise KlyvError(CROSSED)
+        raise KlyvError(tr(CROSSED))
     t = np.array(tris)
     h = np.concatenate([(p - c) @ z, np.zeros(len(inner))])
     if inner:                                    # every inner height is the mean of its neighbours

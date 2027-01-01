@@ -8,6 +8,7 @@ import bpy
 import numpy as np
 from mathutils import Vector
 
+from .lang import t as tr
 from .core import KlyvError, labels, mesh_arrays
 
 
@@ -28,7 +29,7 @@ def proxy(obj, depsgraph, faces=9000):
     me.transform(obj.matrix_world)
     v = mesh_arrays(me)[0]
     if not len(v):
-        raise KlyvError("Objektet har inga ytor")
+        raise KlyvError(tr("The object has no faces"))
     tmp = bpy.data.objects.new("klyv_proxy", me)
     bpy.context.scene.collection.objects.link(tmp)
     try:
@@ -53,7 +54,7 @@ def proxy(obj, depsgraph, faces=9000):
     v, t, e, _u = mesh_arrays(out)
     bpy.data.meshes.remove(out)
     if len(t) < 50:
-        raise KlyvError("Modellen är för tunn för att analyseras")
+        raise KlyvError(tr("The model is too thin to analyse"))
     lab = labels(len(v), e)
     ids, cnt = np.unique(lab, return_counts=True)
     keep = lab == ids[cnt.argmax()]
